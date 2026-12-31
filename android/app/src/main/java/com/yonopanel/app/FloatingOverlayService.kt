@@ -29,7 +29,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
-import java.util.Locale
 import kotlin.math.abs
 
 class FloatingOverlayService : Service() {
@@ -41,12 +40,12 @@ class FloatingOverlayService : Service() {
     private var regionSelectorView: View? = null
     private var regionParams: WindowManager.LayoutParams? = null
 
-    private var scannerStatusBadge: TextView? = null
-    private var detectedCountView: TextView? = null
-    private var totalReadView: TextView? = null
-    private var lastCompletedView: TextView? = null
-    private var ocrErrorView: TextView? = null
-    private var cardsContainer: LinearLayout? = null
+    private var scanningStatusView: TextView? = null
+    private var resultStatusView: TextView? = null
+    private var heroColourBox: LinearLayout? = null
+    private var heroColourText: TextView? = null
+    private var errorTextView: TextView? = null
+    private var colourCardsContainer: LinearLayout? = null
     private var emptyCardsHint: TextView? = null
     private var startBtn: TextView? = null
     private var stopBtn: TextView? = null
@@ -83,12 +82,12 @@ class FloatingOverlayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                stopScannerServiceIfActive()
+                releaseScannerCompletely()
                 closeOverlayAndStop()
                 return START_NOT_STICKY
             }
             ACTION_REFRESH_FROM_REPO -> {
-                bindScannerDashboard()
+                bindColourDashboard()
                 return START_STICKY
             }
             ACTION_OPEN_REGION_SELECTOR -> {
@@ -121,7 +120,7 @@ class FloatingOverlayService : Service() {
         if (overlayView == null) {
             showOverlayWindow()
         } else {
-            bindScannerDashboard()
+            bindColourDashboard()
         }
 
         isRunning = true
@@ -134,9 +133,9 @@ class FloatingOverlayService : Service() {
         val view = overlayView ?: return
         val params = layoutParams ?: return
         val wm = windowManager ?: return
-        val metrics = resources.displayMetrics
-        val maxX = (metrics.widthPixels - view.width).coerceAtLeast(0)
-        val maxY = (metrics.heightPixels - view.height).coerceAtLeast(0)
+        val realSize = ScanRegion.getRealScreenSize(this)
+        val maxX = (realSize.x - view.width).coerceAtLeast(0)
+        val maxY = (realSize.y - view.height).coerceAtLeast(0)
         params.x = params.x.coerceIn(0, maxX)
         params.y = params.y.coerceIn(0, maxY)
         try {
@@ -216,17 +215,20 @@ class FloatingOverlayService : Service() {
         resources.displayMetrics
     ).toInt()
 
-    private fun bindScannerDashboard() {
+    /**
+     * Binds ONLY colour names (LIGHT BLUE / PURPLE / PINK) — NEVER displays multiplier numbers.
+     */
+    private fun bindColourDashboard() {
         val scanning = ScreenCaptureOcrService.isScanning
-        val detectedCount = repository.getLastDetectedCount()
-        val totalRead = repository.getTotalResultsRead()
+        val readStatus = repository.getLastReadStatus()
         val errorText = ScreenCaptureOcrService.lastError.ifBlank { repository.getLastError() }
-        val recent = repository.getAll().take(10)
-        val lastValue = recent.firstOrNull()?.value
+        val recent = repository.getAll().take(6)
+        val latestTier = recent.firstOrNull()?.let { MultiplierOcrEngine.classifyTier(it.value) }
 
-        scannerStatusBadge?.apply {
+        // 1. SCANNING status pill
+        scanningStatusView?.apply {
             if (scanning) {
-                text = "● SCANNER ACTIVE"
+                text = "● SCANNING"
                 setTextColor(Color.parseColor("#4ADE80"))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(99f).toFloat()
@@ -234,7 +236,7 @@ class FloatingOverlayService : Service() {
                     setStroke(dp(1f), Color.parseColor("#22C55E"))
                 }
             } else {
-                text = "○ SCANNER STOPPED"
+                text = "○ STOPPED"
                 setTextColor(Color.parseColor("#D4C2C8"))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(99f).toFloat()
@@ -244,34 +246,74 @@ class FloatingOverlayService : Service() {
             }
         }
 
-        detectedCountView?.text = detectedCount.toString()
-        totalReadView?.text = totalRead.toString()
+        // 2. RESULT READ status pill
+        resultStatusView?.apply {
+            text = readStatus
+            when (readStatus) {
+                "RESULT READ" -> {
+                    setTextColor(Color.parseColor("#F4F5F7"))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(99f).toFloat()
+                        setColor(Color.parseColor("#182132"))
+                        setStroke(dp(1f), Color.parseColor("#38BDF8"))
+                    }
+                }
+                "UNREADABLE", "NO RESULT" -> {
+                    setTextColor(Color.parseColor("#FDA4AF"))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(99f).toFloat()
+                        setColor(Color.parseColor("#261015"))
+                        setStroke(dp(1f), Color.parseColor("#7F1D2E"))
+                    }
+                }
+                else -> {
+                    setTextColor(Color.parseColor("#B8A3AA"))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(99f).toFloat()
+                        setColor(Color.parseColor("#1B1216"))
+                        setStroke(dp(1f), Color.parseColor("#3D2129"))
+                    }
+                }
+            }
+        }
 
-        lastCompletedView?.apply {
-            if (lastValue == null) {
+        // 3. Large premium coloured text (ONLY colour name — NEVER a number, NEVER fabricated)
+        if (latestTier == null || (readStatus == "NO RESULT" && recent.isEmpty())) {
+            heroColourText?.apply {
                 text = "—"
-                setTextColor(Color.parseColor("#E5D8DC"))
-            } else {
-                val tier = MultiplierOcrEngine.classifyTier(lastValue)
-                text = String.format(Locale.US, "%.2fx", lastValue)
-                setTextColor(Color.parseColor(tier.textColorHex))
-            }
-        }
-
-        ocrErrorView?.apply {
-            if (errorText.isBlank()) {
-                text = "None"
                 setTextColor(Color.parseColor("#9A888F"))
-            } else {
-                text = errorText
-                setTextColor(Color.parseColor("#FDA4AF"))
+            }
+            heroColourBox?.background = GradientDrawable().apply {
+                cornerRadius = dp(12f).toFloat()
+                setColor(Color.parseColor("#140D11"))
+                setStroke(dp(1f), Color.parseColor("#3D2129"))
+            }
+        } else {
+            heroColourText?.apply {
+                text = latestTier.label
+                setTextColor(Color.parseColor(latestTier.textColorHex))
+            }
+            heroColourBox?.background = GradientDrawable().apply {
+                cornerRadius = dp(12f).toFloat()
+                setColor(Color.parseColor(latestTier.bgColorHex))
+                setStroke(dp(1.5f), Color.parseColor(latestTier.borderColorHex))
             }
         }
 
-        startBtn?.alpha = if (scanning) 0.55f else 1f
-        stopBtn?.alpha = if (scanning) 1f else 0.55f
+        errorTextView?.apply {
+            if (errorText.isBlank()) {
+                visibility = View.GONE
+            } else {
+                visibility = View.VISIBLE
+                text = errorText
+            }
+        }
 
-        val container = cardsContainer ?: return
+        startBtn?.alpha = if (scanning) 0.50f else 1f
+        stopBtn?.alpha = if (scanning) 1f else 0.50f
+
+        // 4. Recent colour history chips (ONLY colour names, zero numbers)
+        val container = colourCardsContainer ?: return
         container.removeAllViews()
         if (recent.isEmpty()) {
             emptyCardsHint?.visibility = View.VISIBLE
@@ -283,16 +325,16 @@ class FloatingOverlayService : Service() {
         container.visibility = View.VISIBLE
         for (rec in recent) {
             val tier = MultiplierOcrEngine.classifyTier(rec.value)
-            val card = TextView(this).apply {
-                text = String.format(Locale.US, "%.2fx", rec.value)
-                textSize = 12f
-                typeface = Typeface.MONOSPACE
-                setTypeface(typeface, Typeface.BOLD)
+            val chip = TextView(this).apply {
+                text = tier.label
+                textSize = 9f
+                typeface = Typeface.DEFAULT_BOLD
+                letterSpacing = 0.04f
                 setTextColor(Color.parseColor(tier.textColorHex))
                 gravity = Gravity.CENTER
-                setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+                setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
                 background = GradientDrawable().apply {
-                    cornerRadius = dp(8f).toFloat()
+                    cornerRadius = dp(7f).toFloat()
                     setColor(Color.parseColor(tier.bgColorHex))
                     setStroke(dp(1f), Color.parseColor(tier.borderColorHex))
                 }
@@ -300,22 +342,20 @@ class FloatingOverlayService : Service() {
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    marginEnd = dp(6f)
+                    marginEnd = dp(5f)
                 }
             }
-            container.addView(card)
+            container.addView(chip)
         }
     }
 
-    private fun stopScannerServiceIfActive() {
-        if (ScreenCaptureOcrService.isScanning) {
-            val stopIntent = Intent(this, ScreenCaptureOcrService::class.java).apply {
-                action = ScreenCaptureOcrService.ACTION_STOP_SCANNING
-            }
-            try {
-                startService(stopIntent)
-            } catch (_: Exception) {
-            }
+    private fun releaseScannerCompletely() {
+        val stopIntent = Intent(this, ScreenCaptureOcrService::class.java).apply {
+            action = ScreenCaptureOcrService.ACTION_RELEASE_AND_STOP
+        }
+        try {
+            startService(stopIntent)
+        } catch (_: Exception) {
         }
     }
 
@@ -331,7 +371,7 @@ class FloatingOverlayService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        val metrics = resources.displayMetrics
+        val realSize = ScanRegion.getRealScreenSize(this)
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -341,24 +381,24 @@ class FloatingOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (metrics.widthPixels * 0.04f).toInt()
-            y = (metrics.heightPixels * 0.28f).toInt()
+            x = (realSize.x * 0.05f).toInt()
+            y = (realSize.y * 0.28f).toInt()
         }
 
-        scannerStatusBadge = view.findViewById(R.id.overlay_scanner_badge)
-        detectedCountView = view.findViewById(R.id.overlay_results_detected)
-        totalReadView = view.findViewById(R.id.overlay_total_read)
-        lastCompletedView = view.findViewById(R.id.overlay_last_multiplier)
-        ocrErrorView = view.findViewById(R.id.overlay_ocr_error)
-        cardsContainer = view.findViewById(R.id.overlay_cards_container)
+        scanningStatusView = view.findViewById(R.id.overlay_scanning_status)
+        resultStatusView = view.findViewById(R.id.overlay_result_status)
+        heroColourBox = view.findViewById(R.id.overlay_hero_box)
+        heroColourText = view.findViewById(R.id.overlay_colour_name)
+        errorTextView = view.findViewById(R.id.overlay_ocr_error)
+        colourCardsContainer = view.findViewById(R.id.overlay_cards_container)
         emptyCardsHint = view.findViewById(R.id.overlay_empty_cards)
         startBtn = view.findViewById(R.id.overlay_start_scan_btn)
         stopBtn = view.findViewById(R.id.overlay_stop_scan_btn)
 
-        bindScannerDashboard()
+        bindColourDashboard()
 
         view.findViewById<ImageButton>(R.id.overlay_close).setOnClickListener {
-            stopScannerServiceIfActive()
+            releaseScannerCompletely()
             closeOverlayAndStop()
         }
 
@@ -370,26 +410,36 @@ class FloatingOverlayService : Service() {
             }
         }
 
-        // Real START SCANNING action -> opens MainActivity to request MediaProjection consent
+        // START: resumes directly inside ScreenCaptureOcrService when session exists,
+        // or opens the transparent zero-UI ScreenCapturePermissionActivity on first run.
+        // NEVER opens MainActivity!
         startBtn?.setOnClickListener {
             if (ScreenCaptureOcrService.isScanning) {
-                Toast.makeText(this, "Area scanner is already active.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            val scanIntent = Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                putExtra(MainActivity.EXTRA_TRIGGER_SCAN, true)
+            if (ScreenCaptureOcrService.hasProjectionSession) {
+                val resumeIntent = Intent(this, ScreenCaptureOcrService::class.java).apply {
+                    action = ScreenCaptureOcrService.ACTION_RESUME_SCANNING
+                }
+                startService(resumeIntent)
+            } else {
+                val consentIntent = Intent(this, ScreenCapturePermissionActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
+                }
+                startActivity(consentIntent)
             }
-            startActivity(scanIntent)
         }
 
-        // Real STOP SCANNING action -> stops ScreenCaptureOcrService immediately
+        // STOP: pauses OCR loop immediately while keeping projection warm for zero-popup resume
         stopBtn?.setOnClickListener {
-            val stopIntent = Intent(this, ScreenCaptureOcrService::class.java).apply {
+            if (!ScreenCaptureOcrService.isScanning) {
+                return@setOnClickListener
+            }
+            val pauseIntent = Intent(this, ScreenCaptureOcrService::class.java).apply {
                 action = ScreenCaptureOcrService.ACTION_STOP_SCANNING
             }
-            startService(stopIntent)
-            bindScannerDashboard()
+            startService(pauseIntent)
+            bindColourDashboard()
         }
 
         var initialX = 0
@@ -416,8 +466,8 @@ class FloatingOverlayService : Service() {
                         moved = true
                     }
                     if (moved) {
-                        val maxX = (metrics.widthPixels - view.width).coerceAtLeast(0)
-                        val maxY = (metrics.heightPixels - view.height).coerceAtLeast(0)
+                        val maxX = (realSize.x - view.width).coerceAtLeast(0)
+                        val maxY = (realSize.y - view.height).coerceAtLeast(0)
                         params.x = (initialX + dx.toInt()).coerceIn(0, maxX)
                         params.y = (initialY + dy.toInt()).coerceIn(0, maxY)
                         try {
@@ -444,7 +494,7 @@ class FloatingOverlayService : Service() {
                 .alpha(1f)
                 .scaleX(1f)
                 .scaleY(1f)
-                .setDuration(200L)
+                .setDuration(180L)
                 .setInterpolator(DecelerateInterpolator())
                 .start()
         } catch (_: Exception) {
@@ -455,8 +505,7 @@ class FloatingOverlayService : Service() {
     }
 
     /**
-     * Native draggable + resizable ROI frame overlaid on top of the game screen.
-     * Lets the user align the exact recent multiplier history area for any Android resolution.
+     * Full-screen coordinate-accurate draggable/resizable ROI frame matching ImageReader 1:1.
      */
     @SuppressLint("InflateParams", "ClickableViewAccessibility")
     private fun showRegionSelectorWindow() {
@@ -464,9 +513,9 @@ class FloatingOverlayService : Service() {
         removeRegionSelectorSafe()
 
         val selector = LayoutInflater.from(this).inflate(R.layout.overlay_region_selector, null)
-        val metrics = resources.displayMetrics
-        val sw = metrics.widthPixels.coerceAtLeast(1)
-        val sh = metrics.heightPixels.coerceAtLeast(1)
+        val realSize = ScanRegion.getRealScreenSize(this)
+        val sw = realSize.x
+        val sh = realSize.y
         val rect = regionStore.getRegion().toPixelRect(sw, sh)
 
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -484,7 +533,8 @@ class FloatingOverlayService : Service() {
             rect.height().coerceIn(minH, (sh * 0.50f).toInt().coerceAtLeast(minH)),
             overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -494,15 +544,31 @@ class FloatingOverlayService : Service() {
 
         val dimLabel = selector.findViewById<TextView>(R.id.region_label)
         fun updateLabel() {
-            val lPct = (params.x * 100f / sw).toInt()
-            val tPct = (params.y * 100f / sh).toInt()
             val wPct = (params.width * 100f / sw).toInt()
             val hPct = (params.height * 100f / sh).toInt()
-            dimLabel.text = "SCAN AREA · ${wPct}%×${hPct}% @ (${lPct}%, ${tPct}%)"
+            dimLabel.text = "AREA ${wPct}%×${hPct}%"
         }
         updateLabel()
 
-        // Drag entire ROI box to reposition
+        fun applyPreset(topPct: Float, heightPct: Float) {
+            params.x = (sw * 0.03f).toInt()
+            params.width = (sw * 0.94f).toInt().coerceIn(minW, sw)
+            params.y = (sh * topPct).toInt().coerceIn(0, sh - minH)
+            params.height = (sh * heightPct).toInt().coerceIn(minH, sh - params.y)
+            updateLabel()
+            try {
+                wm.updateViewLayout(selector, params)
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+
+        selector.findViewById<TextView>(R.id.region_preset_top).setOnClickListener {
+            applyPreset(0.14f, 0.07f)
+        }
+        selector.findViewById<TextView>(R.id.region_preset_mid).setOnClickListener {
+            applyPreset(0.24f, 0.08f)
+        }
+
         var dragX = 0
         var dragY = 0
         var touchX = 0f
@@ -533,13 +599,11 @@ class FloatingOverlayService : Service() {
             }
         }
 
-        // Drag bottom-right corner handle to resize width & height
         var baseW = 0
         var baseH = 0
         var resTouchX = 0f
         var resTouchY = 0f
-        val resizeHandle = selector.findViewById<View>(R.id.region_resize_handle)
-        resizeHandle.setOnTouchListener { _, event ->
+        selector.findViewById<View>(R.id.region_resize_handle).setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     baseW = params.width
@@ -565,7 +629,7 @@ class FloatingOverlayService : Service() {
         }
 
         selector.findViewById<TextView>(R.id.region_save_btn).setOnClickListener {
-            val saved = regionStore.saveRegion(
+            regionStore.saveRegion(
                 ScanRegion(
                     leftPct = params.x.toFloat() / sw,
                     topPct = params.y.toFloat() / sh,
@@ -573,15 +637,10 @@ class FloatingOverlayService : Service() {
                     heightPct = params.height.toFloat() / sh
                 )
             )
-            Toast.makeText(
-                this,
-                "Saved scan area (${(saved.widthPct * 100).toInt()}%×${(saved.heightPct * 100).toInt()}%).",
-                Toast.LENGTH_SHORT
-            ).show()
+            Toast.makeText(this, "Scan area saved.", Toast.LENGTH_SHORT).show()
             removeRegionSelectorSafe()
 
-            // Notify active scanner immediately so the next OCR tick uses the new ROI
-            if (ScreenCaptureOcrService.isScanning) {
+            if (ScreenCaptureOcrService.hasProjectionSession) {
                 val updateIntent = Intent(this, ScreenCaptureOcrService::class.java).apply {
                     action = ScreenCaptureOcrService.ACTION_UPDATE_REGION
                 }
@@ -658,12 +717,12 @@ class FloatingOverlayService : Service() {
         } catch (_: IllegalArgumentException) {
         }
         overlayView = null
-        scannerStatusBadge = null
-        detectedCountView = null
-        totalReadView = null
-        lastCompletedView = null
-        ocrErrorView = null
-        cardsContainer = null
+        scanningStatusView = null
+        resultStatusView = null
+        heroColourBox = null
+        heroColourText = null
+        errorTextView = null
+        colourCardsContainer = null
         emptyCardsHint = null
         startBtn = null
         stopBtn = null

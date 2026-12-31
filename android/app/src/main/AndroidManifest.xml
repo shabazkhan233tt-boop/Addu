@@ -33,7 +33,16 @@
             </intent-filter>
         </activity>
 
-        <!-- Native draggable system-wide floating overlay showing real OCR history stats -->
+        <!-- Transparent zero-UI consent trampoline: requests MediaProjection without opening MainActivity -->
+        <activity
+            android:name=".ScreenCapturePermissionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.YonoPanel.Transparent" />
+
+        <!-- Native draggable system-wide floating overlay showing ONLY colour names -->
         <service
             android:name=".FloatingOverlayService"
             android:enabled="true"
@@ -41,10 +50,10 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-initiated draggable floating overlay displaying verified historical OCR multiplier statistics." />
+                android:value="User-initiated draggable floating overlay displaying verified colour classifications from recent multiplier OCR." />
         </service>
 
-        <!-- Explicit user-consented MediaProjection capture + on-device ML Kit OCR -->
+        <!-- Explicit user-consented MediaProjection ROI capture + on-device ML Kit OCR -->
         <service
             android:name=".ScreenCaptureOcrService"
             android:enabled="true"

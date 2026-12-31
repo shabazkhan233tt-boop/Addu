@@ -1,7 +1,11 @@
 package com.yonopanel.app
 
 import android.content.Context
+import android.graphics.Point
 import android.graphics.Rect
+import android.os.Build
+import android.util.DisplayMetrics
+import android.view.WindowManager
 import org.json.JSONObject
 
 data class ScanRegion(
@@ -38,12 +42,29 @@ data class ScanRegion(
     }
 
     companion object {
-        const val DEFAULT_LEFT_PCT = 0.04f
+        const val DEFAULT_LEFT_PCT = 0.03f
         const val DEFAULT_TOP_PCT = 0.14f
-        const val DEFAULT_WIDTH_PCT = 0.92f
-        const val DEFAULT_HEIGHT_PCT = 0.09f
+        const val DEFAULT_WIDTH_PCT = 0.94f
+        const val DEFAULT_HEIGHT_PCT = 0.08f
         const val MIN_WIDTH_PCT = 0.16f
         const val MIN_HEIGHT_PCT = 0.04f
+
+        /**
+         * Returns the FULL physical display dimensions matching ImageReader's MediaProjection
+         * buffer (including status bar, cutout, and navigation bar insets).
+         */
+        fun getRealScreenSize(context: Context): Point {
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bounds = wm.maximumWindowMetrics.bounds
+                Point(bounds.width().coerceAtLeast(1), bounds.height().coerceAtLeast(1))
+            } else {
+                val metrics = DisplayMetrics()
+                @Suppress("DEPRECATION")
+                wm.defaultDisplay.getRealMetrics(metrics)
+                Point(metrics.widthPixels.coerceAtLeast(1), metrics.heightPixels.coerceAtLeast(1))
+            }
+        }
 
         fun fromJson(raw: String?): ScanRegion? {
             if (raw.isNullOrBlank()) return null

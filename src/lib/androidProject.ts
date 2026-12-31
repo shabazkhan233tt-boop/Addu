@@ -18,8 +18,10 @@ import {
   RAW_overlayRegionSelectorXml,
   RAW_overlayResizeHandleXml,
   RAW_scanRegionConfigKt,
+  RAW_screenCapturePermissionActivityKt,
   RAW_screenCaptureServiceKt,
   RAW_stringsXml,
+  RAW_themesXml,
 } from '../data/androidScannerSources';
 
 export interface AndroidProjectConfig {
@@ -2338,7 +2340,14 @@ Native Kotlin Android application combining:
       content: withPkg(RAW_scanRegionConfigKt),
       language: 'kotlin',
       summary:
-        'Configurable ROI scan region model & SharedPreferences store for cropping only the recent multiplier history strip.',
+        'Full physical display bounds ROI model & SharedPreferences store matching MediaProjection 1:1.',
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/ScreenCapturePermissionActivity.kt`,
+      content: withPkg(RAW_screenCapturePermissionActivityKt),
+      language: 'kotlin',
+      summary:
+        'Transparent zero-UI Activity for first-run MediaProjection consent so tapping START on the overlay never opens MainActivity.',
     },
     {
       path: `app/src/main/java/${pkgPath}/ScreenCaptureOcrService.kt`,
@@ -2479,9 +2488,9 @@ Native Kotlin Android application combining:
     },
     {
       path: 'app/src/main/res/values/themes.xml',
-      content: themesXml,
+      content: RAW_themesXml,
       language: 'xml',
-      summary: 'AndroidX SplashScreen theme and dark red-and-black app style.',
+      summary: 'SplashScreen, obsidian dark app theme, and transparent zero-UI consent Activity theme.',
     },
     {
       path: 'app/src/main/res/values/colors.xml',

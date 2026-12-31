@@ -28,20 +28,51 @@ const OCR_HISTORY_KEY = 'aviator_ai_lab_ocr_history_v1';
 const SCAN_REGION_KEY = 'yono_panel_scan_region_v1';
 const LAST_STRIP_KEY = 'yono_panel_last_strip_v1';
 
-interface RecentCard {
+interface ColourChip {
   id: string;
-  value: number;
-  label: string;
+  colourName: 'LIGHT BLUE' | 'PURPLE' | 'PINK';
+  colorClass: string;
+  borderClass: string;
+  bgClass: string;
 }
 
-interface ScannerSnapshot {
+type ReadStatus = 'SCANNING' | 'RESULT READ' | 'NO RESULT' | 'UNREADABLE';
+
+interface ColourOverlaySnapshot {
   scannerActive: boolean;
-  resultsDetected: number;
-  totalResultsRead: number;
+  readStatus: ReadStatus;
   ocrError: string;
-  lastCompletedMultiplier: number | null;
-  recentCards: RecentCard[];
+  lastColour: ColourChip | null;
+  recentColours: ColourChip[];
   region: ScanRegion;
+}
+
+function tierToChip(id: string, tierLabel: string): ColourChip {
+  if (tierLabel === 'PINK') {
+    return {
+      id,
+      colourName: 'PINK',
+      colorClass: 'text-[#f472b6]',
+      borderClass: 'border-[#ec4899]/80',
+      bgClass: 'bg-[#340f24]',
+    };
+  }
+  if (tierLabel === 'PURPLE') {
+    return {
+      id,
+      colourName: 'PURPLE',
+      colorClass: 'text-[#c084fc]',
+      borderClass: 'border-[#a855f7]/80',
+      bgClass: 'bg-[#241138]',
+    };
+  }
+  return {
+    id,
+    colourName: 'LIGHT BLUE',
+    colorClass: 'text-[#38bdf8]',
+    borderClass: 'border-[#38bdf8]/80',
+    bgClass: 'bg-[#0b2433]',
+  };
 }
 
 function loadSavedRegion(): ScanRegion {
@@ -106,12 +137,12 @@ function readLocalHistory(): ObservedMultiplierEntry[] {
   }
 }
 
-function readSnapshotFromBridgeOrLocal(
+function readColourSnapshot(
   fallbackActive: boolean,
-  fallbackDetected: number,
+  fallbackReadStatus: ReadStatus,
   fallbackError: string,
   fallbackRegion: ScanRegion
-): ScannerSnapshot {
+): ColourOverlaySnapshot {
   if (
     typeof window !== 'undefined' &&
     typeof window.AviatorAndroidBridge?.getScannerDashboardJson === 'function'
@@ -120,52 +151,56 @@ function readSnapshotFromBridgeOrLocal(
       const parsed = JSON.parse(
         window.AviatorAndroidBridge.getScannerDashboardJson()
       );
-      if (parsed && typeof parsed.totalResultsRead === 'number') {
-        const cards: RecentCard[] = Array.isArray(parsed.recentCards)
-          ? parsed.recentCards
+      if (parsed && typeof parsed.readStatus === 'string') {
+        const chips: ColourChip[] = Array.isArray(parsed.recentColours)
+          ? parsed.recentColours
               .filter(
-                (c: {value?: unknown}) =>
-                  typeof c?.value === 'number' && Number.isFinite(c.value)
+                (c: {colourName?: unknown}) =>
+                  c?.colourName === 'LIGHT BLUE' ||
+                  c?.colourName === 'PURPLE' ||
+                  c?.colourName === 'PINK'
               )
-              .slice(0, 10)
-              .map((c: {id?: string; value: number; label?: string}) => ({
-                id: c.id ?? `${c.value}-${Math.random()}`,
-                value: c.value,
-                label: c.label ?? `${c.value.toFixed(2)}x`,
-              }))
+              .slice(0, 6)
+              .map((c: {id?: string; colourName: string}, idx: number) =>
+                tierToChip(c.id ?? `chip-${idx}`, c.colourName)
+              )
           : [];
+        const last =
+          parsed.lastColourName === 'LIGHT BLUE' ||
+          parsed.lastColourName === 'PURPLE' ||
+          parsed.lastColourName === 'PINK'
+            ? tierToChip('latest', parsed.lastColourName)
+            : null;
         return {
           scannerActive: Boolean(parsed.scannerActive),
-          resultsDetected: Number(parsed.resultsDetected) || 0,
-          totalResultsRead: Number(parsed.totalResultsRead) || 0,
+          readStatus: parsed.readStatus as ReadStatus,
           ocrError: typeof parsed.ocrError === 'string' ? parsed.ocrError : '',
-          lastCompletedMultiplier:
-            typeof parsed.lastCompletedMultiplier === 'number'
-              ? parsed.lastCompletedMultiplier
-              : null,
-          recentCards: cards,
+          lastColour: last,
+          recentColours: chips,
           region: parsed.region
             ? clampScanRegion(parsed.region)
             : fallbackRegion,
         };
       }
     } catch {
-      // fallback to localStorage below
+      // fallback below
     }
   }
 
   const list = readLocalHistory();
+  const chips: ColourChip[] = list.slice(0, 6).map((entry) => {
+    const tier = getMultiplierTier(entry.value);
+    return tierToChip(entry.id, tier.label);
+  });
   return {
     scannerActive: fallbackActive,
-    resultsDetected: fallbackDetected,
-    totalResultsRead: list.length,
+    readStatus:
+      fallbackReadStatus === 'NO RESULT' && chips.length > 0
+        ? 'RESULT READ'
+        : fallbackReadStatus,
     ocrError: fallbackError,
-    lastCompletedMultiplier: list.length > 0 ? list[0].value : null,
-    recentCards: list.slice(0, 10).map((entry) => ({
-      id: entry.id,
-      value: entry.value,
-      label: `${entry.value.toFixed(2)}x`,
-    })),
+    lastColour: chips.length > 0 ? chips[0] : null,
+    recentColours: chips,
     region: fallbackRegion,
   };
 }
@@ -207,15 +242,15 @@ export function FloatingOverlayPanel({
   const [region, setRegion] = useState<ScanRegion>(() => loadSavedRegion());
   const [showRegionControls, setShowRegionControls] = useState(false);
   const [scannerActive, setScannerActive] = useState(false);
-  const [resultsDetected, setResultsDetected] = useState(0);
+  const [readStatus, setReadStatus] = useState<ReadStatus>('NO RESULT');
   const [ocrError, setOcrError] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
 
-  const [snapshot, setSnapshot] = useState<ScannerSnapshot>(() =>
-    readSnapshotFromBridgeOrLocal(false, 0, '', loadSavedRegion())
+  const [snapshot, setSnapshot] = useState<ColourOverlaySnapshot>(() =>
+    readColourSnapshot(false, 'NO RESULT', '', loadSavedRegion())
   );
 
-  // In-app draggable floating window preview when running in a standard web browser
+  // In-app draggable floating overlay mirroring native overlay_floating_card.xml
   const [previewVisible, setPreviewVisible] = useState(false);
   const [previewClosing, setPreviewClosing] = useState(false);
   const [position, setPosition] = useState<{x: number; y: number}>({
@@ -232,7 +267,6 @@ export function FloatingOverlayPanel({
     originY: number;
   }>({active: false, startX: 0, startY: 0, originX: 0, originY: 0});
 
-  // Real browser ROI screen-capture refs (mirrors native ScreenCaptureOcrService)
   const streamRef = useRef<MediaStream | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const scanTimerRef = useRef<number | null>(null);
@@ -262,14 +296,14 @@ export function FloatingOverlayPanel({
 
   const refreshSnapshot = useCallback(() => {
     setSnapshot(
-      readSnapshotFromBridgeOrLocal(
+      readColourSnapshot(
         scannerActive,
-        resultsDetected,
+        readStatus,
         ocrError,
         regionRef.current
       )
     );
-  }, [ocrError, resultsDetected, scannerActive]);
+  }, [ocrError, readStatus, scannerActive]);
 
   const stopBrowserScanner = useCallback(() => {
     if (scanTimerRef.current !== null) {
@@ -293,7 +327,6 @@ export function FloatingOverlayPanel({
     };
   }, [stopBrowserScanner]);
 
-  // Keep overlay synced with native Android Kotlin lifecycle & live ROI scanner broadcasts
   useEffect(() => {
     window.__onAndroidOverlayState = (granted: boolean, running: boolean) => {
       setHasPermission(Boolean(granted));
@@ -304,23 +337,20 @@ export function FloatingOverlayPanel({
     window.__onAndroidScannerState = (jsonStr: string) => {
       try {
         const parsed = JSON.parse(jsonStr);
-        if (parsed && typeof parsed.totalResultsRead === 'number') {
-          setScannerActive(Boolean(parsed.scannerActive));
-          setResultsDetected(Number(parsed.resultsDetected) || 0);
-          setOcrError(typeof parsed.ocrError === 'string' ? parsed.ocrError : '');
+        if (parsed && typeof parsed.readStatus === 'string') {
+          const active = Boolean(parsed.scannerActive);
+          const rs = parsed.readStatus as ReadStatus;
+          const err = typeof parsed.ocrError === 'string' ? parsed.ocrError : '';
+          setScannerActive(active);
+          setReadStatus(rs);
+          setOcrError(err);
+          const nextRegion = parsed.region
+            ? clampScanRegion(parsed.region)
+            : regionRef.current;
           if (parsed.region) {
-            setRegion(clampScanRegion(parsed.region));
+            setRegion(nextRegion);
           }
-          setSnapshot(
-            readSnapshotFromBridgeOrLocal(
-              Boolean(parsed.scannerActive),
-              Number(parsed.resultsDetected) || 0,
-              typeof parsed.ocrError === 'string' ? parsed.ocrError : '',
-              parsed.region
-                ? clampScanRegion(parsed.region)
-                : regionRef.current
-            )
-          );
+          setSnapshot(readColourSnapshot(active, rs, err, nextRegion));
         }
       } catch {
         refreshSnapshot();
@@ -344,8 +374,8 @@ export function FloatingOverlayPanel({
   useEffect(() => {
     const updateBounds = () => {
       setPosition((prev) => {
-        const cardW = cardRef.current?.offsetWidth ?? 272;
-        const cardH = cardRef.current?.offsetHeight ?? 320;
+        const cardW = cardRef.current?.offsetWidth ?? 248;
+        const cardH = cardRef.current?.offsetHeight ?? 260;
         const maxX = Math.max(10, window.innerWidth - cardW - 10);
         const maxY = Math.max(10, window.innerHeight - cardH - 10);
         return {
@@ -370,17 +400,17 @@ export function FloatingOverlayPanel({
     const saved = saveRegionLocally(DEFAULT_SCAN_REGION);
     setRegion(saved);
     regionRef.current = saved;
-    setStatusMessage('Scan area reset to default top history strip.');
+    setStatusMessage('Scan area reset to top history strip.');
   };
 
-  const openNativeRegionPicker = () => {
+  const openRegionPicker = () => {
     if (
       isNativeAndroid &&
       typeof window.AviatorAndroidBridge?.openRegionSelector === 'function'
     ) {
       window.AviatorAndroidBridge.openRegionSelector();
       setStatusMessage(
-        'Native scan area frame opened. Drag to position, resize bottom-right handle, and tap SAVE.'
+        'Native scan area frame opened. Use TOP/MID presets or drag/resize, then tap SAVE.'
       );
       return;
     }
@@ -394,16 +424,23 @@ export function FloatingOverlayPanel({
     try {
       const result = await analyzeVideoFrameRegion(video, regionRef.current);
       const detectedVals = result.detections.map((d) => d.value);
-      setResultsDetected(detectedVals.length);
 
       if (detectedVals.length === 0) {
-        setOcrError(
-          'No completed multipliers ending in "x" detected in scan area.'
+        setReadStatus('NO RESULT');
+        setOcrError('No clearly visible completed results in scan area.');
+        setSnapshot(
+          readColourSnapshot(
+            true,
+            'NO RESULT',
+            'No clearly visible completed results in scan area.',
+            regionRef.current
+          )
         );
         return;
       }
 
       setOcrError('');
+      setReadStatus('RESULT READ');
       const newValues = dedupeScannedStrip(lastStripRef.current, detectedVals);
       lastStripRef.current = detectedVals;
       try {
@@ -429,27 +466,21 @@ export function FloatingOverlayPanel({
         );
         const merged = [...additions, ...existing].slice(0, 1000);
         window.localStorage.setItem(OCR_HISTORY_KEY, JSON.stringify(merged));
-        setStatusMessage(
-          `Detected ${detectedVals.length} · Added ${newValues.length} new completed multiplier${newValues.length === 1 ? '' : 's'}.`
-        );
+        setStatusMessage('New result read and classified by colour.');
       } else {
-        setStatusMessage(
-          `Detected ${detectedVals.length} (no new rounds — duplicates skipped).`
-        );
+        setStatusMessage('Result read (unchanged — duplicate skipped).');
       }
       setSnapshot(
-        readSnapshotFromBridgeOrLocal(
-          true,
-          detectedVals.length,
-          '',
-          regionRef.current
-        )
+        readColourSnapshot(true, 'RESULT READ', '', regionRef.current)
       );
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'ROI OCR extraction failed.';
+        err instanceof Error ? err.message : 'OCR could not read scan area.';
+      setReadStatus('UNREADABLE');
       setOcrError(msg);
-      setResultsDetected(0);
+      setSnapshot(
+        readColourSnapshot(true, 'UNREADABLE', msg, regionRef.current)
+      );
     } finally {
       ocrBusyRef.current = false;
     }
@@ -463,14 +494,15 @@ export function FloatingOverlayPanel({
     ) {
       window.AviatorAndroidBridge.startAreaScanner();
       setStatusMessage(
-        'Requesting Android MediaProjection permission for recent multiplier area scanning...'
+        'Starting native Colour Analysis scanner on recent multiplier strip...'
       );
       return;
     }
 
     if (!navigator.mediaDevices?.getDisplayMedia) {
       const msg =
-        'Live screen capture is unavailable in this browser. Install the native Android Kotlin APK for system-wide MediaProjection scanning, or use the Screenshot Gallery OCR below.';
+        'Live screen capture is unavailable in this browser. Install the native Android Kotlin APK for system-wide overlay scanning.';
+      setReadStatus('UNREADABLE');
       setOcrError(msg);
       setStatusMessage(msg);
       return;
@@ -487,7 +519,7 @@ export function FloatingOverlayPanel({
       if (track) {
         track.addEventListener('ended', () => {
           stopBrowserScanner();
-          setStatusMessage('Screen sharing ended — area scanner stopped.');
+          setStatusMessage('Screen sharing ended — scanner stopped.');
         });
       }
 
@@ -497,23 +529,25 @@ export function FloatingOverlayPanel({
       }
 
       setScannerActive(true);
+      setReadStatus('SCANNING');
       setPreviewClosing(false);
       setPreviewVisible(true);
       setOverlayRunning(true);
       setWasEverOpened(true);
       setStatusMessage(
-        'Area scanner active — cropping only the configured recent multiplier region every 2.4s.'
+        'SCANNING — cropping only the configured recent multiplier area.'
       );
 
       void runSingleBrowserRoiTick();
       scanTimerRef.current = window.setInterval(() => {
         void runSingleBrowserRoiTick();
-      }, 2400);
+      }, 2200);
     } catch (err) {
       const msg =
         err instanceof Error && err.name === 'NotAllowedError'
-          ? 'Screen capture permission denied. No values were captured or fabricated.'
+          ? 'Screen capture permission denied. No colour generated.'
           : 'Could not start screen capture stream.';
+      setReadStatus('NO RESULT');
       setOcrError(msg);
       setStatusMessage(msg);
       stopBrowserScanner();
@@ -527,11 +561,11 @@ export function FloatingOverlayPanel({
     ) {
       window.AviatorAndroidBridge.stopAreaScanner();
       setScannerActive(false);
-      setStatusMessage('Area scanner stopped.');
+      setStatusMessage('Scanner stopped.');
       return;
     }
     stopBrowserScanner();
-    setStatusMessage('Area scanner stopped.');
+    setStatusMessage('Scanner stopped.');
   }, [isNativeAndroid, stopBrowserScanner]);
 
   const openOverlay = useCallback(
@@ -547,13 +581,13 @@ export function FloatingOverlayPanel({
         }
         setStatusMessage(
           hasPermission
-            ? 'Starting native Kotlin FloatingOverlayService over other apps...'
+            ? 'Starting native Colour Analysis Overlay over other apps...'
             : 'Opening Android Display Over Other Apps permission screen...'
         );
         return;
       }
 
-      const cardW = 276;
+      const cardW = 248;
       if (!isReopen) {
         setPosition({
           x: Math.max(12, window.innerWidth - cardW - 20),
@@ -564,7 +598,7 @@ export function FloatingOverlayPanel({
       setPreviewVisible(true);
       setOverlayRunning(true);
       setStatusMessage(
-        'In-app overlay preview mirrors the native Kotlin overlay. Install the APK for system-wide MediaProjection scanning over other apps.'
+        'Overlay displays ONLY colour names (LIGHT BLUE, PURPLE, PINK) — never multiplier numbers.'
       );
     },
     [hasPermission, isNativeAndroid, refreshSnapshot]
@@ -575,7 +609,7 @@ export function FloatingOverlayPanel({
     if (isNativeAndroid && window.AviatorAndroidBridge?.stopOverlay) {
       window.AviatorAndroidBridge.stopOverlay();
       setOverlayRunning(false);
-      setStatusMessage('Overlay & scanner services stopped.');
+      setStatusMessage('Overlay & scanner stopped.');
       return;
     }
 
@@ -584,7 +618,7 @@ export function FloatingOverlayPanel({
       setPreviewVisible(false);
       setPreviewClosing(false);
       setOverlayRunning(false);
-      setStatusMessage('Overlay closed. Tap Reopen Overlay to restore it.');
+      setStatusMessage('Overlay closed. Tap Reopen to restore it.');
     }, 140);
   }, [handleStopScanning, isNativeAndroid]);
 
@@ -605,8 +639,8 @@ export function FloatingOverlayPanel({
     if (!dragRef.current.active) return;
     const dx = e.clientX - dragRef.current.startX;
     const dy = e.clientY - dragRef.current.startY;
-    const cardW = cardRef.current?.offsetWidth ?? 276;
-    const cardH = cardRef.current?.offsetHeight ?? 320;
+    const cardW = cardRef.current?.offsetWidth ?? 248;
+    const cardH = cardRef.current?.offsetHeight ?? 260;
     const maxX = Math.max(8, window.innerWidth - cardW - 8);
     const maxY = Math.max(8, window.innerHeight - cardH - 8);
     setPosition({
@@ -622,11 +656,6 @@ export function FloatingOverlayPanel({
     }
   };
 
-  const lastTier =
-    snapshot.lastCompletedMultiplier !== null
-      ? getMultiplierTier(snapshot.lastCompletedMultiplier)
-      : null;
-
   return (
     <>
       <section className="mb-6 rounded-2xl border border-[#3f1c25] bg-[#100a0d] p-4 sm:p-5">
@@ -634,7 +663,7 @@ export function FloatingOverlayPanel({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="font-display text-base font-semibold text-[#f4f5f7] sm:text-lg">
-                Recent Multiplier Area Scanner &amp; Overlay
+                Colour Analysis Overlay
               </h2>
               <span
                 className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold tracking-wider ${
@@ -643,17 +672,28 @@ export function FloatingOverlayPanel({
                     : 'border-[#4d2731] bg-[#211216] text-[#d4c2c8]'
                 }`}
               >
-                {snapshot.scannerActive ? 'SCANNER ACTIVE' : 'SCANNER STOPPED'}
+                {snapshot.scannerActive ? 'SCANNING' : 'STOPPED'}
+              </span>
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold tracking-wider ${
+                  snapshot.readStatus === 'RESULT READ'
+                    ? 'border-[#38bdf8]/70 bg-[#182132] text-[#f4f5f7]'
+                    : snapshot.readStatus === 'UNREADABLE' ||
+                        snapshot.readStatus === 'NO RESULT'
+                      ? 'border-[#7f1d2e] bg-[#261015] text-[#fda4af]'
+                      : 'border-[#3d2129] bg-[#1b1216] text-[#b8a3aa]'
+                }`}
+              >
+                {snapshot.readStatus}
               </span>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-[#a698a0]">
-              Crops <strong className="text-[#f4f5f7]">only</strong> the recent
-              multiplier history strip via{' '}
-              <span className="font-mono-num text-[#d8c4cb]">
-                MediaProjection
-              </span>{' '}
-              + on-device OCR with duplicate prevention. Historical results
-              only — never fabricated or predictive.
+              Shows <strong className="text-[#f4f5f7]">ONLY</strong> colour
+              names on the floating overlay (never multiplier numbers). Tapping{' '}
+              <strong className="text-[#f4f5f7]">START</strong> on the Android
+              overlay never opens{' '}
+              <span className="font-mono-num text-[#d8c4cb]">MainActivity</span>
+              .
             </p>
           </div>
 
@@ -674,7 +714,7 @@ export function FloatingOverlayPanel({
               className="inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#22c55e]/60 bg-[#0d2918] px-3.5 text-xs font-bold text-[#86efac] transition-colors hover:bg-[#144026] disabled:opacity-50"
             >
               <ScanLine className="h-4 w-4 shrink-0" />
-              <span>START SCANNING</span>
+              <span>START</span>
             </button>
 
             <button
@@ -684,12 +724,12 @@ export function FloatingOverlayPanel({
               className="inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#7f1d2e] bg-[#231015] px-3.5 text-xs font-bold text-[#fda4af] transition-colors hover:bg-[#3a1620] disabled:opacity-45"
             >
               <StopCircle className="h-4 w-4 shrink-0" />
-              <span>STOP SCANNING</span>
+              <span>STOP</span>
             </button>
 
             <button
               type="button"
-              onClick={openNativeRegionPicker}
+              onClick={openRegionPicker}
               className="inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#4a262f] bg-[#1a1014] px-3.5 text-xs font-semibold text-[#f4f5f7] transition-colors hover:border-[#ff2244]"
             >
               <Crop className="h-4 w-4 shrink-0 text-[#ff465b]" />
@@ -719,26 +759,24 @@ export function FloatingOverlayPanel({
           </div>
         </div>
 
-        {/* Colour tier legend */}
+        {/* Colour tier key */}
         <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px]">
-          <span className="text-[#98a1b2]">Classification:</span>
-          <span className="rounded-md border border-[#38bdf8]/70 bg-[#0b2433] px-2 py-0.5 font-mono-num font-semibold text-[#38bdf8]">
-            &lt; 2.00x · LIGHT BLUE
+          <span className="rounded-md border border-[#38bdf8]/70 bg-[#0b2433] px-2.5 py-0.5 font-semibold text-[#38bdf8]">
+            LIGHT BLUE (&lt; 2.00x)
           </span>
-          <span className="rounded-md border border-[#a855f7]/70 bg-[#241138] px-2 py-0.5 font-mono-num font-semibold text-[#c084fc]">
-            2.00x – 9.99x · PURPLE
+          <span className="rounded-md border border-[#a855f7]/70 bg-[#241138] px-2.5 py-0.5 font-semibold text-[#c084fc]">
+            PURPLE (2.00x – 9.99x)
           </span>
-          <span className="rounded-md border border-[#ec4899]/70 bg-[#340f24] px-2 py-0.5 font-mono-num font-semibold text-[#f472b6]">
-            10.00x+ · PINK
+          <span className="rounded-md border border-[#ec4899]/70 bg-[#340f24] px-2.5 py-0.5 font-semibold text-[#f472b6]">
+            PINK (10.00x+)
           </span>
         </div>
 
-        {/* Configurable Scan Region Controls */}
         {showRegionControls && (
           <div className="mt-4 rounded-xl border border-[#381c24] bg-[#0a0709] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-semibold text-[#f4f5f7]">
-                Configurable Recent Multiplier Scan Region
+                Recent Multiplier History Scan Area
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -746,7 +784,7 @@ export function FloatingOverlayPanel({
                   onClick={resetRegion}
                   className="rounded-lg border border-[#3d2128] px-2.5 py-1 text-[11px] text-[#d6c2c8] hover:border-[#ff2244] hover:text-white"
                 >
-                  Reset Default
+                  Reset
                 </button>
                 <button
                   type="button"
@@ -817,17 +855,11 @@ export function FloatingOverlayPanel({
                   height: `${region.heightPct * 100}%`,
                 }}
                 className="pointer-events-none absolute rounded-md border-2 border-dashed border-[#ff2244] bg-[#ff2244]/15"
-              >
-                <span className="absolute -top-5 left-0 rounded bg-[#e11d38] px-1.5 py-0.5 font-mono-num text-[9px] font-bold text-white">
-                  ROI {Math.round(region.widthPct * 100)}%×
-                  {Math.round(region.heightPct * 100)}%
-                </span>
-              </div>
+              />
             </div>
           </div>
         )}
 
-        {/* Hidden video element when region drawer is collapsed so browser scanner stays alive */}
         {!showRegionControls && (
           <video ref={videoRef} muted playsInline className="hidden" />
         )}
@@ -837,7 +869,7 @@ export function FloatingOverlayPanel({
         )}
       </section>
 
-      {/* Draggable Floating Overlay Card (mirrors native overlay_floating_card.xml) */}
+      {/* Draggable Colour Analysis Overlay (displays ONLY colour names — NEVER numbers) */}
       {previewVisible && (
         <div
           ref={cardRef}
@@ -852,8 +884,8 @@ export function FloatingOverlayPanel({
             opacity: previewClosing ? 0 : 1,
           }}
           role="dialog"
-          aria-label="Draggable floating overlay recent multiplier area scanner"
-          className="neon-red-ring fixed left-0 top-0 z-50 w-[276px] cursor-grab select-none touch-none rounded-[18px] border-[1.5px] border-[#ff2244] bg-gradient-to-br from-[#180a0f] via-[#0b0709] to-[#12080c] p-3.5 shadow-2xl transition-[opacity,transform] duration-150 ease-out active:cursor-grabbing"
+          aria-label="Colour Analysis floating overlay"
+          className="neon-red-ring fixed left-0 top-0 z-50 w-[248px] cursor-grab select-none touch-none rounded-[18px] border-[1.5px] border-[#ff2244] bg-gradient-to-br from-[#180a0f] via-[#0b0709] to-[#12080c] p-3 shadow-2xl transition-[opacity,transform] duration-150 ease-out active:cursor-grabbing"
         >
           {/* Header */}
           <div className="flex items-center justify-between gap-2">
@@ -863,7 +895,7 @@ export function FloatingOverlayPanel({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={openNativeRegionPicker}
+                onClick={openRegionPicker}
                 aria-label="Adjust scan area"
                 title="Adjust scan area"
                 className="flex h-7 w-7 items-center justify-center rounded-full border border-[#4d2731] bg-[#1c1014] text-[#f4f5f7] transition-colors hover:border-[#ff2244]"
@@ -881,119 +913,100 @@ export function FloatingOverlayPanel({
             </div>
           </div>
 
-          {/* 1. SCANNER ACTIVE badge */}
-          <div className="mt-2">
+          {/* SCANNING | RESULT READ status pills */}
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <span
-              className={`inline-block rounded-full border px-2 py-0.5 text-[9px] font-bold tracking-wider ${
+              className={`rounded-full border px-2 py-0.5 text-[8px] font-bold tracking-wider ${
                 snapshot.scannerActive
                   ? 'border-[#22c55e] bg-[#0b2a17] text-[#4ade80]'
                   : 'border-[#4d2731] bg-[#211216] text-[#d4c2c8]'
               }`}
             >
-              {snapshot.scannerActive
-                ? '● SCANNER ACTIVE'
-                : '○ SCANNER STOPPED'}
+              {snapshot.scannerActive ? '● SCANNING' : '○ STOPPED'}
+            </span>
+            <span
+              className={`rounded-full border px-2 py-0.5 text-[8px] font-bold tracking-wider ${
+                snapshot.readStatus === 'RESULT READ'
+                  ? 'border-[#38bdf8] bg-[#182132] text-[#f4f5f7]'
+                  : snapshot.readStatus === 'UNREADABLE' ||
+                      snapshot.readStatus === 'NO RESULT'
+                    ? 'border-[#7f1d2e] bg-[#261015] text-[#fda4af]'
+                    : 'border-[#3d2129] bg-[#1b1216] text-[#b8a3aa]'
+              }`}
+            >
+              {snapshot.readStatus}
             </span>
           </div>
 
-          {/* 2. LAST COMPLETED MULTIPLIER */}
-          <div className="mt-2.5 text-[9px] font-medium tracking-[0.06em] text-[#bfa8af]">
-            LAST COMPLETED MULTIPLIER
-          </div>
+          {/* Large Premium Colour Name (ONLY colour name — NEVER multiplier numbers) */}
           <div
-            className={`font-mono-num text-[28px] font-bold leading-tight ${
-              lastTier ? lastTier.colorClass : 'text-[#e5d8dc]'
+            className={`mt-2.5 flex min-h-[68px] items-center justify-center rounded-xl border-[1.5px] px-2 py-3 ${
+              snapshot.lastColour
+                ? `${snapshot.lastColour.bgClass} ${snapshot.lastColour.borderClass}`
+                : 'border-[#3d2129] bg-[#140d11]'
             }`}
           >
-            {snapshot.lastCompletedMultiplier === null
-              ? '—'
-              : `${snapshot.lastCompletedMultiplier.toFixed(2)}x`}
+            <span
+              className={`font-display text-center text-[26px] font-extrabold leading-none tracking-[0.06em] ${
+                snapshot.lastColour
+                  ? snapshot.lastColour.colorClass
+                  : 'text-[#9a888f]'
+              }`}
+            >
+              {snapshot.lastColour ? snapshot.lastColour.colourName : '—'}
+            </span>
           </div>
 
-          {/* 3. RESULTS DETECTED & 4. TOTAL RESULTS READ */}
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            <div>
-              <div className="text-[8px] tracking-[0.05em] text-[#9a888f]">
-                RESULTS DETECTED
-              </div>
-              <div className="font-mono-num text-sm font-bold text-[#f4f5f7]">
-                {snapshot.resultsDetected}
-              </div>
-            </div>
-            <div>
-              <div className="text-[8px] tracking-[0.05em] text-[#9a888f]">
-                TOTAL RESULTS READ
-              </div>
-              <div className="font-mono-num text-sm font-bold text-[#f4f5f7]">
-                {snapshot.totalResultsRead}
-              </div>
-            </div>
-          </div>
-
-          {/* Coloured Multiplier Cards Strip */}
-          <div className="mt-2.5 text-[8px] tracking-[0.05em] text-[#9a888f]">
-            RECENT MULTIPLIERS (COLOURED)
-          </div>
-          {snapshot.recentCards.length === 0 ? (
-            <p className="mt-1 text-[10px] text-[#8a767e]">
-              Awaiting verified ROI OCR scan
+          {/* Recent Colour History Chips (ONLY colour names) */}
+          {snapshot.recentColours.length === 0 ? (
+            <p className="mt-2 text-center text-[9px] text-[#8a767e]">
+              Awaiting verified OCR result
             </p>
           ) : (
-            <div className="mt-1 flex gap-1.5 overflow-x-auto pb-1">
-              {snapshot.recentCards.slice(0, 8).map((card) => {
-                const tier = getMultiplierTier(card.value);
-                return (
-                  <span
-                    key={card.id}
-                    className={`font-mono-num shrink-0 rounded-lg border px-2 py-1 text-[11px] font-bold ${tier.bgClass} ${tier.borderClass} ${tier.colorClass}`}
-                  >
-                    {card.label}
-                  </span>
-                );
-              })}
+            <div className="mt-2 flex gap-1.5 overflow-x-auto pb-0.5">
+              {snapshot.recentColours.map((chip) => (
+                <span
+                  key={chip.id}
+                  className={`shrink-0 rounded-md border px-2 py-1 text-[9px] font-bold tracking-wide ${chip.bgClass} ${chip.borderClass} ${chip.colorClass}`}
+                >
+                  {chip.colourName}
+                </span>
+              ))}
             </div>
           )}
 
-          {/* 5. OCR ERROR */}
-          <div className="mt-2">
-            <div className="text-[8px] tracking-[0.05em] text-[#9a888f]">
-              OCR ERROR
-            </div>
-            <div
-              className={`line-clamp-2 text-[10px] ${
-                snapshot.ocrError ? 'text-[#fda4af]' : 'text-[#9a888f]'
-              }`}
-            >
-              {snapshot.ocrError || 'None'}
-            </div>
-          </div>
+          {snapshot.ocrError && (
+            <p className="mt-1.5 line-clamp-2 text-center text-[9px] text-[#fda4af]">
+              {snapshot.ocrError}
+            </p>
+          )}
 
-          {/* Real START SCANNING / STOP SCANNING buttons */}
+          {/* START / STOP real actions */}
           <div className="mt-2.5 grid grid-cols-2 gap-1.5">
             <button
               type="button"
               onClick={() => void handleStartScanning()}
-              className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-[10px] bg-[#e11d38] px-2 text-[10px] font-bold text-white transition-colors hover:bg-[#ff2244]"
+              className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-[10px] bg-[#e11d38] px-2 text-[11px] font-bold text-white transition-colors hover:bg-[#ff2244]"
             >
               <ScanLine className="h-3 w-3 shrink-0" />
-              <span>START SCANNING</span>
+              <span>START</span>
             </button>
             <button
               type="button"
               onClick={handleStopScanning}
-              className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-[10px] border border-[#7f1d2e] bg-[#231015] px-2 text-[10px] font-bold text-[#ffd1d8] transition-colors hover:bg-[#3a1620]"
+              className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-[10px] border border-[#7f1d2e] bg-[#231015] px-2 text-[11px] font-bold text-[#ffd1d8] transition-colors hover:bg-[#3a1620]"
             >
               <Square className="h-2.5 w-2.5 shrink-0" />
-              <span>STOP SCANNING</span>
+              <span>STOP</span>
             </button>
           </div>
 
           <button
             type="button"
             onClick={onOpenAnalyzer}
-            className="mt-1.5 w-full text-center text-[9px] text-[#9a888f] hover:text-[#f4f5f7]"
+            className="mt-1.5 w-full text-center text-[8px] text-[#7d6a71] hover:text-[#f4f5f7]"
           >
-            &lt;2x Blue · 2-9.99x Purple · 10x+ Pink · Open Full Analyzer
+            Historical colour only · Not a prediction
           </button>
         </div>
       )}

@@ -51,10 +51,12 @@ class ScreenCaptureOcrService : Service() {
     companion object {
         const val CHANNEL_ID = "aviator_capture_channel"
         const val NOTIFICATION_ID = 4202
-        const val SCAN_INTERVAL_MS = 1600L
+        const val SCAN_INTERVAL_MS = 1400L
 
         const val ACTION_START_SCANNING = "com.yonopanel.app.ACTION_START_AREA_SCANNER"
+        const val ACTION_RESUME_SCANNING = "com.yonopanel.app.ACTION_RESUME_AREA_SCANNER"
         const val ACTION_STOP_SCANNING = "com.yonopanel.app.ACTION_STOP_AREA_SCANNER"
+        const val ACTION_RELEASE_AND_STOP = "com.yonopanel.app.ACTION_RELEASE_AREA_SCANNER"
         const val ACTION_UPDATE_REGION = "com.yonopanel.app.ACTION_UPDATE_SCAN_REGION"
 
         const val EXTRA_RESULT_CODE = "extra_result_code"
@@ -67,6 +69,10 @@ class ScreenCaptureOcrService : Service() {
 
         @Volatile
         var isScanning: Boolean = false
+            private set
+
+        @Volatile
+        var hasProjectionSession: Boolean = false
             private set
 
         @Volatile
@@ -86,14 +92,28 @@ class ScreenCaptureOcrService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP_SCANNING -> {
-                stopScanningAndService("stopped", "Area scanner stopped.")
+                // Pause scanning loop while keeping MediaProjection session ready so next START
+                // resumes instantaneously directly in the Service with zero Activity popup.
+                pauseScanningLoop()
+                return START_STICKY
+            }
+            ACTION_RELEASE_AND_STOP -> {
+                stopAndReleaseAll("stopped", "Colour analysis scanner closed.")
+                return START_NOT_STICKY
+            }
+            ACTION_RESUME_SCANNING -> {
+                if (mediaProjection != null && imageReader != null) {
+                    resumeScanningLoop()
+                    return START_STICKY
+                }
+                // Session lost; tell caller gracefully
+                stopAndReleaseAll("error", "Capture session ended. Tap START to grant access again.")
                 return START_NOT_STICKY
             }
             ACTION_UPDATE_REGION -> {
-                // Region is persisted in ScanRegionStore; next tick reads fresh coordinates immediately.
                 notifyOverlayRefresh()
                 publishResult("region_updated", "Scan area updated.", repository.getLastDetectedCount())
-                return if (isScanning) START_STICKY else START_NOT_STICKY
+                return if (hasProjectionSession) START_STICKY else START_NOT_STICKY
             }
         }
 
@@ -110,15 +130,16 @@ class ScreenCaptureOcrService : Service() {
         }
 
         if (resultCode != Activity.RESULT_OK || data == null) {
-            val msg = "Screen capture permission denied. Grant MediaProjection to scan."
+            val msg = "Screen capture permission denied. No colour generated."
             lastError = msg
             repository.setLastError(msg)
-            stopScanningAndService("denied", msg)
+            repository.setLastReadStatus("NO RESULT")
+            stopAndReleaseAll("denied", msg)
             return START_NOT_STICKY
         }
 
         startContinuousRoiScanner(resultCode, data)
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun startContinuousRoiScanner(resultCode: Int, data: Intent) {
@@ -126,53 +147,60 @@ class ScreenCaptureOcrService : Service() {
 
         val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
         if (mgr == null) {
-            val msg = "MediaProjectionManager is unavailable on this device."
+            val msg = "MediaProjectionManager unavailable."
             lastError = msg
             repository.setLastError(msg)
-            stopScanningAndService("error", msg)
+            repository.setLastReadStatus("UNREADABLE")
+            stopAndReleaseAll("error", msg)
             return
         }
 
         val projection = try {
             mgr.getMediaProjection(resultCode, data)
-        } catch (ex: SecurityException) {
+        } catch (_: SecurityException) {
             val msg = "Screen capture denied by Android security policy."
             lastError = msg
             repository.setLastError(msg)
-            stopScanningAndService("error", msg)
+            repository.setLastReadStatus("UNREADABLE")
+            stopAndReleaseAll("error", msg)
             return
         }
 
         if (projection == null) {
-            val msg = "Could not acquire MediaProjection session."
+            val msg = "Could not start MediaProjection session."
             lastError = msg
             repository.setLastError(msg)
-            stopScanningAndService("error", msg)
+            repository.setLastReadStatus("UNREADABLE")
+            stopAndReleaseAll("error", msg)
             return
         }
 
         mediaProjection = projection
+        hasProjectionSession = true
         lastError = ""
         repository.setLastError("")
         consecutiveEmptyCount = 0
 
-        val metrics = resources.displayMetrics
-        val width = metrics.widthPixels.coerceAtLeast(1)
-        val height = metrics.heightPixels.coerceAtLeast(1)
-        val density = metrics.densityDpi
+        // Use FULL real physical screen dimensions so ImageReader matches the ROI overlay 1:1
+        val realSize = ScanRegion.getRealScreenSize(this)
+        val width = realSize.x
+        val height = realSize.y
+        val density = resources.displayMetrics.densityDpi
 
-        val thread = HandlerThread("AviatorAreaScannerThread").apply { start() }
+        val thread = HandlerThread("YonoColourScannerThread").apply { start() }
         handlerThread = thread
         val handler = Handler(thread.looper)
         bgHandler = handler
 
         projection.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
-                if (scanLoopActive) {
-                    val msg = "Screen capture stopped by system or user."
+                hasProjectionSession = false
+                if (scanLoopActive || isScanning) {
+                    val msg = "Screen capture stopped by system."
                     lastError = msg
                     repository.setLastError(msg)
-                    stopScanningAndService("stopped", msg)
+                    repository.setLastReadStatus("NO RESULT")
+                    stopAndReleaseAll("stopped", msg)
                 }
             }
         }, handler)
@@ -181,7 +209,7 @@ class ScreenCaptureOcrService : Service() {
         imageReader = reader
 
         virtualDisplay = projection.createVirtualDisplay(
-            "YonoPanelAreaScanner",
+            "YonoPanelColourScanner",
             width,
             height,
             density,
@@ -194,12 +222,35 @@ class ScreenCaptureOcrService : Service() {
         scanLoopActive = true
         isScanning = true
         ocrInFlight = false
-
-        publishResult("scanning", "Area scanner active — reading recent multiplier region.", 0)
+        repository.setLastReadStatus("SCANNING")
+        publishResult("scanning", "Scanning recent multiplier area...", 0)
         notifyOverlayRefresh()
 
-        // Slight initial delay so the VirtualDisplay has rendered a fresh frame
-        handler.postDelayed(scanTickRunnable, 450L)
+        handler.postDelayed(scanTickRunnable, 350L)
+    }
+
+    private fun resumeScanningLoop() {
+        val handler = bgHandler ?: return
+        handler.removeCallbacks(scanTickRunnable)
+        scanLoopActive = true
+        isScanning = true
+        ocrInFlight = false
+        consecutiveEmptyCount = 0
+        lastError = ""
+        repository.setLastError("")
+        repository.setLastReadStatus("SCANNING")
+        publishResult("scanning", "Scanning recent multiplier area...", repository.getLastDetectedCount())
+        notifyOverlayRefresh()
+        handler.postDelayed(scanTickRunnable, 150L)
+    }
+
+    private fun pauseScanningLoop() {
+        scanLoopActive = false
+        isScanning = false
+        ocrInFlight = false
+        bgHandler?.removeCallbacks(scanTickRunnable)
+        publishResult("paused", "Scanner paused.", repository.getLastDetectedCount())
+        notifyOverlayRefresh()
     }
 
     private fun captureAndAnalyzeRoi() {
@@ -228,23 +279,23 @@ class ScreenCaptureOcrService : Service() {
             )
             padded.copyPixelsFromBuffer(buffer)
 
-            // Crop ONLY the user-configured recent multiplier history region
             val rect = regionStore.getRegion().toPixelRect(imgW, imgH)
             val safeW = rect.width().coerceAtLeast(1).coerceAtMost(padded.width - rect.left)
             val safeH = rect.height().coerceAtLeast(1).coerceAtMost(padded.height - rect.top)
             val cropped = Bitmap.createBitmap(padded, rect.left, rect.top, safeW, safeH)
             if (cropped !== padded) padded.recycle()
             cropped
-        } catch (ex: Exception) {
+        } catch (_: Exception) {
             null
         } finally {
             image.close()
         }
 
         if (roiBitmap == null) {
-            val msg = "Failed to crop pixel buffer for scan region."
+            val msg = "Could not crop scan area."
             lastError = msg
             repository.setLastError(msg)
+            repository.setLastReadStatus("UNREADABLE")
             repository.setLastDetectedCount(0)
             publishResult("error", msg, 0)
             notifyOverlayRefresh()
@@ -264,10 +315,11 @@ class ScreenCaptureOcrService : Service() {
                     consecutiveEmptyCount = 0
                     val sync = repository.syncScannedStrip(result.items, "media-projection-roi")
                     lastError = ""
+                    repository.setLastReadStatus("RESULT READ")
                     val msg = if (sync.addedCount > 0) {
-                        "Detected ${sync.detectedCount} · Added ${sync.addedCount} new completed multiplier${if (sync.addedCount == 1) "" else "s"}."
+                        "New result read and classified."
                     } else {
-                        "Detected ${sync.detectedCount} (no new rounds — duplicates skipped)."
+                        "Result read (unchanged — duplicate skipped)."
                     }
                     publishResult("success", msg, sync.detectedCount)
                     notifyOverlayRefresh()
@@ -275,21 +327,23 @@ class ScreenCaptureOcrService : Service() {
                 is OcrExtractionResult.NoMultipliersFound -> {
                     consecutiveEmptyCount++
                     repository.setLastDetectedCount(0)
-                    // Only surface error message after confirming no completed multipliers in frame
-                    val msg = if (consecutiveEmptyCount >= 2) {
-                        "No completed multipliers visible in scan area. Adjust area if needed."
+                    if (consecutiveEmptyCount >= 2) {
+                        val msg = "Unreadable area. Adjust scan box over history strip."
+                        lastError = msg
+                        repository.setLastError(msg)
+                        repository.setLastReadStatus("NO RESULT")
+                        publishResult("empty", msg, 0)
                     } else {
-                        "Waiting for completed multipliers in scan area..."
+                        repository.setLastReadStatus("SCANNING")
+                        publishResult("scanning", "Waiting for completed result...", 0)
                     }
-                    lastError = if (consecutiveEmptyCount >= 2) msg else ""
-                    repository.setLastError(lastError)
-                    publishResult("empty", msg, 0)
                     notifyOverlayRefresh()
                 }
                 is OcrExtractionResult.Failure -> {
                     lastError = result.message
                     repository.setLastDetectedCount(0)
                     repository.setLastError(result.message)
+                    repository.setLastReadStatus("UNREADABLE")
                     publishResult("error", result.message, 0)
                     notifyOverlayRefresh()
                 }
@@ -297,9 +351,10 @@ class ScreenCaptureOcrService : Service() {
         }
     }
 
-    private fun stopScanningAndService(status: String, message: String) {
+    private fun stopAndReleaseAll(status: String, message: String) {
         scanLoopActive = false
         isScanning = false
+        hasProjectionSession = false
         ocrInFlight = false
         bgHandler?.removeCallbacks(scanTickRunnable)
         releaseCaptureResources()
@@ -356,6 +411,7 @@ class ScreenCaptureOcrService : Service() {
         } catch (_: Exception) {
         }
         mediaProjection = null
+        hasProjectionSession = false
 
         handlerThread?.quitSafely()
         handlerThread = null
@@ -363,7 +419,7 @@ class ScreenCaptureOcrService : Service() {
 
     private fun startForegroundCompat() {
         val stopIntent = Intent(this, ScreenCaptureOcrService::class.java).apply {
-            action = ACTION_STOP_SCANNING
+            action = ACTION_RELEASE_AND_STOP
         }
         val stopPending = PendingIntent.getService(
             this,

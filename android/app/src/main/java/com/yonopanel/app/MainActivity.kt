@@ -200,6 +200,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun requestRealScreenCapture() {
+        if (ScreenCaptureOcrService.hasProjectionSession) {
+            val resumeIntent = Intent(this, ScreenCaptureOcrService::class.java).apply {
+                action = ScreenCaptureOcrService.ACTION_RESUME_SCANNING
+            }
+            try {
+                startService(resumeIntent)
+                notifyCaptureStatus("scanning", "Scanning recent multiplier area...")
+                syncOverlayStateToJs()
+                return
+            } catch (_: Exception) {
+            }
+        }
         try {
             val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
             if (mgr != null) {
@@ -283,7 +295,7 @@ class MainActivity : AppCompatActivity() {
         fun setScanRegionJson(json: String?): Boolean {
             val parsed = ScanRegion.fromJson(json) ?: return false
             regionStore.saveRegion(parsed)
-            if (ScreenCaptureOcrService.isScanning) {
+            if (ScreenCaptureOcrService.hasProjectionSession) {
                 val updateIntent = Intent(this@MainActivity, ScreenCaptureOcrService::class.java).apply {
                     action = ScreenCaptureOcrService.ACTION_UPDATE_REGION
                 }
@@ -330,7 +342,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun stopOverlay() {
             runOnUiThread {
-                this@MainActivity.stopAreaScanner()
+                val releaseIntent = Intent(this@MainActivity, ScreenCaptureOcrService::class.java).apply {
+                    action = ScreenCaptureOcrService.ACTION_RELEASE_AND_STOP
+                }
+                try {
+                    startService(releaseIntent)
+                } catch (_: Exception) {
+                }
                 val intent = Intent(this@MainActivity, FloatingOverlayService::class.java).apply {
                     action = FloatingOverlayService.ACTION_STOP
                 }

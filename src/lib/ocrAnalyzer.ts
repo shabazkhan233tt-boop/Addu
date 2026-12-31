@@ -418,13 +418,24 @@ export function dedupeScannedStrip(
   if (current.length === 0) return [];
   if (previous.length === 0) return current;
 
-  const approxEq = (a: number, b: number) => Math.abs(a - b) < 0.005;
+  const approxEq = (a: number, b: number) => Math.abs(a - b) <= 0.01;
 
   if (
     previous.length === current.length &&
     previous.every((v, idx) => approxEq(v, current[idx]))
   ) {
     return [];
+  }
+
+  // Ignore single-slot OCR flicker at the exact same position without horizontal shift
+  if (previous.length >= 3 && current.length === previous.length) {
+    let mismatches = 0;
+    for (let i = 0; i < previous.length; i++) {
+      if (!approxEq(previous[i], current[i])) mismatches++;
+    }
+    if (mismatches === 1 && !approxEq(current[1], previous[0])) {
+      return [];
+    }
   }
 
   const maxOverlap = Math.min(previous.length, current.length);

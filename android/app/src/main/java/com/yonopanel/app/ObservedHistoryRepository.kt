@@ -92,14 +92,16 @@ class ObservedHistoryRepository(context: Context) {
             .putInt(KEY_TOTAL_READ, total)
             .putInt(KEY_LAST_DETECTED_COUNT, items.size)
             .putString(KEY_LAST_ERROR, "")
+            .putString(KEY_LAST_READ_STATUS, "RESULT READ")
             .apply()
         return items.size
     }
 
     /**
-     * Deduplicates consecutive OCR reads of the scrolling recent-multiplier strip.
-     * Example: previous [2.10, 1.45, 5.20], current [12.40, 2.10, 1.45] -> adds ONLY 12.40.
-     * Unchanged frames add 0 duplicates.
+     * Hardened duplicate prevention for scrolling Aviator recent multiplier strips.
+     * - Unchanged frames add 0 duplicates.
+     * - Single-digit OCR jitter at the exact same slot (without shifting) is ignored.
+     * - Shifted strips append ONLY newly completed leading rounds.
      */
     @Synchronized
     fun syncScannedStrip(items: List<ExtractedMultiplier>, source: String): StripSyncResult {
@@ -116,15 +118,27 @@ class ObservedHistoryRepository(context: Context) {
         val currentValues = items.map { it.value }
         val prevValues = loadLastStripValues()
 
-        // Find the longest overlap where suffix of currentValues matches prefix of prevValues
-        // (newest-first left-to-right Aviator history strip convention)
+        // Guard against single-slot OCR jitter where tail positions match identically
+        if (isSameLengthSingleSlotJitter(prevValues, currentValues)) {
+            prefs.edit()
+                .putInt(KEY_LAST_DETECTED_COUNT, items.size)
+                .putString(KEY_LAST_ERROR, "")
+                .putString(KEY_LAST_READ_STATUS, "RESULT READ")
+                .apply()
+            return StripSyncResult(
+                addedCount = 0,
+                detectedCount = items.size,
+                totalRead = getTotalResultsRead(),
+                latestCompleted = getAll().firstOrNull()?.value
+            )
+        }
+
         val newLeadingCount = computeNewLeadingCount(prevValues, currentValues)
         val newItems = if (newLeadingCount > 0) items.take(newLeadingCount) else emptyList()
 
         if (newItems.isNotEmpty()) {
             val stored = getAll().toMutableList()
             val now = System.currentTimeMillis()
-            // Insert oldest-to-newest so index 0 is always the most recently completed round
             for (item in newItems.asReversed()) {
                 stored.add(
                     0,
@@ -147,6 +161,7 @@ class ObservedHistoryRepository(context: Context) {
             .putInt(KEY_TOTAL_READ, updatedTotal)
             .putInt(KEY_LAST_DETECTED_COUNT, items.size)
             .putString(KEY_LAST_ERROR, "")
+            .putString(KEY_LAST_READ_STATUS, "RESULT READ")
             .apply()
 
         val latest = getAll().firstOrNull()?.value ?: currentValues.firstOrNull()
@@ -156,6 +171,18 @@ class ObservedHistoryRepository(context: Context) {
             totalRead = updatedTotal,
             latestCompleted = latest
         )
+    }
+
+    private fun isSameLengthSingleSlotJitter(prev: List<Double>, current: List<Double>): Boolean {
+        if (prev.size < 3 || current.size != prev.size) return false
+        var mismatchCount = 0
+        for (i in prev.indices) {
+            if (!approxEqual(prev[i], current[i])) {
+                mismatchCount++
+            }
+        }
+        // Only treat as jitter if exactly 1 slot flickered AND it didn't shift horizontally
+        return mismatchCount == 1 && !approxEqual(current[1], prev[0])
     }
 
     private fun computeNewLeadingCount(prev: List<Double>, current: List<Double>): Int {
@@ -177,7 +204,6 @@ class ObservedHistoryRepository(context: Context) {
             }
         }
 
-        // Also handle strips where prev is a subsequence shifted right (OCR dropped 1 oldest item)
         if (current.size >= 2 && prev.size >= 2) {
             for (shift in 1 until current.size) {
                 val compareLen = minOf(current.size - shift, prev.size)
@@ -195,7 +221,6 @@ class ObservedHistoryRepository(context: Context) {
             }
         }
 
-        // Entirely new visible sequence (e.g. user scrolled or changed game screen)
         return current.size
     }
 
@@ -207,7 +232,7 @@ class ObservedHistoryRepository(context: Context) {
         return true
     }
 
-    private fun approxEqual(a: Double, b: Double): Boolean = abs(a - b) < 0.005
+    private fun approxEqual(a: Double, b: Double): Boolean = abs(a - b) <= 0.01
 
     private fun saveLastStripSnapshot(values: List<Double>) {
         val arr = JSONArray()
@@ -249,6 +274,14 @@ class ObservedHistoryRepository(context: Context) {
     fun getLastError(): String = prefs.getString(KEY_LAST_ERROR, "") ?: ""
 
     @Synchronized
+    fun setLastReadStatus(status: String) {
+        prefs.edit().putString(KEY_LAST_READ_STATUS, status).apply()
+    }
+
+    @Synchronized
+    fun getLastReadStatus(): String = prefs.getString(KEY_LAST_READ_STATUS, "NO RESULT") ?: "NO RESULT"
+
+    @Synchronized
     fun setLastDetectedCount(count: Int) {
         prefs.edit().putInt(KEY_LAST_DETECTED_COUNT, count.coerceAtLeast(0)).apply()
     }
@@ -261,6 +294,7 @@ class ObservedHistoryRepository(context: Context) {
             .putInt(KEY_TOTAL_READ, 0)
             .putInt(KEY_LAST_DETECTED_COUNT, 0)
             .putString(KEY_LAST_ERROR, "")
+            .putString(KEY_LAST_READ_STATUS, "NO RESULT")
             .apply()
     }
 
@@ -273,10 +307,9 @@ class ObservedHistoryRepository(context: Context) {
             put("timestampMs", System.currentTimeMillis())
         }
         val editor = prefs.edit().putString(KEY_LAST_STATUS, obj.toString())
-        if (status == "error" || status == "denied" || status == "empty") {
-            editor.putString(KEY_LAST_ERROR, message)
-        } else if (status == "success") {
-            editor.putString(KEY_LAST_ERROR, "")
+        when (status) {
+            "error", "denied", "empty" -> editor.putString(KEY_LAST_ERROR, message)
+            "success" -> editor.putString(KEY_LAST_ERROR, "")
         }
         editor.apply()
     }
@@ -297,15 +330,7 @@ class ObservedHistoryRepository(context: Context) {
     fun computeStats(): ObservedStatsSummary {
         val all = getAll()
         if (all.isEmpty()) {
-            return ObservedStatsSummary(
-                count = 0,
-                average = null,
-                highest = null,
-                lowest = null,
-                median = null,
-                latestValue = null,
-                latestSource = null
-            )
+            return ObservedStatsSummary(0, null, null, null, null, null, null)
         }
         val sorted = all.map { it.value }.sorted()
         val avg = sorted.average()
@@ -359,35 +384,36 @@ class ObservedHistoryRepository(context: Context) {
         }.toString()
     }
 
+    /**
+     * Colour-analysis overlay snapshot: returns ONLY colour tier labels, NEVER numbers.
+     */
     fun getDashboardSnapshotJson(scannerActive: Boolean): String {
         val all = getAll()
         val recentArr = JSONArray()
-        for (rec in all.take(12)) {
+        for (rec in all.take(10)) {
             val tier = MultiplierOcrEngine.classifyTier(rec.value)
             recentArr.put(
                 JSONObject().apply {
                     put("id", rec.id)
-                    put("value", rec.value)
-                    put("label", formatMultiplier(rec.value))
                     put("tier", tier.name)
-                    put("tierLabel", tier.label)
+                    put("colourName", tier.label)
                     put("textColorHex", tier.textColorHex)
                     put("bgColorHex", tier.bgColorHex)
                     put("borderColorHex", tier.borderColorHex)
-                    put("source", rec.source)
                     put("observedAt", rec.timestampMs)
                 }
             )
         }
-        val latest = all.firstOrNull()?.value
+        val latestTier = all.firstOrNull()?.let { MultiplierOcrEngine.classifyTier(it.value) }
         return JSONObject().apply {
             put("scannerActive", scannerActive)
+            put("readStatus", getLastReadStatus())
             put("resultsDetected", getLastDetectedCount())
             put("totalResultsRead", getTotalResultsRead())
             put("ocrError", getLastError())
-            put("lastCompletedMultiplier", latest ?: JSONObject.NULL)
-            put("lastCompletedTier", latest?.let { MultiplierOcrEngine.classifyTier(it).name } ?: JSONObject.NULL)
-            put("recentCards", recentArr)
+            put("lastColourName", latestTier?.label ?: JSONObject.NULL)
+            put("lastColourTier", latestTier?.name ?: JSONObject.NULL)
+            put("recentColours", recentArr)
             put("region", regionStore.getRegion().toJsonObject())
         }.toString()
     }
@@ -417,6 +443,7 @@ class ObservedHistoryRepository(context: Context) {
         private const val KEY_TOTAL_READ = "total_results_read_count"
         private const val KEY_LAST_DETECTED_COUNT = "last_detected_count"
         private const val KEY_LAST_ERROR = "last_ocr_error_text"
+        private const val KEY_LAST_READ_STATUS = "last_read_status_label"
         private const val MAX_RECORDS = 1000
 
         fun formatMultiplier(value: Double): String = String.format(Locale.US, "%.2fx", value)
