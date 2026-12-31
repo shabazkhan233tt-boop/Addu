@@ -369,7 +369,7 @@ export function FloatingOverlayPanel({
         >
           <div className="flex items-center justify-between gap-2">
             <span className="font-display text-[11px] font-bold tracking-[0.1em] text-[#ff465b]">
-              AVIATOR AI LAB
+              YONO PANEL
             </span>
             <button
               type="button"

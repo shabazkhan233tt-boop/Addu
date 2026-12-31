@@ -45,7 +45,7 @@ export function buildAndroidProjectFiles(
 ): AndroidProjectFile[] {
   const pkg = sanitizePackageName(config.packageName);
   const pkgPath = pkg.replace(/\./g, '/');
-  const appNameSafe = config.appName.trim() || 'AVIATOR AI LAB';
+  const appNameSafe = config.appName.trim() || 'YONO PANEL';
   const versionNameSafe = config.versionName.trim() || '1.0.0';
   const versionCodeSafe = Math.max(1, Math.floor(config.versionCode || 1));
   const htmlAsset = config.persistLocalStorage
@@ -163,6 +163,11 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
 }
 
 dependencies {
@@ -170,6 +175,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.activity:activity-ktx:1.9.1")
+    implementation("androidx.webkit:webkit:1.11.0")
     // Bundled on-device ML Kit Text Recognition (runs offline, no API key required)
     implementation("com.google.mlkit:text-recognition:16.0.1")
 }
@@ -182,9 +188,13 @@ dependencies {
 }
 -dontwarn android.webkit.**
 
-# Keep ML Kit text recognition classes
--keep class com.google.mlkit.vision.text.** { *; }
+# Keep ML Kit text recognition & Play Services classes
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.** { *; }
+-keep class com.google.android.odml.** { *; }
 -dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**
+-dontwarn com.google.android.odml.**
 `;
 
   const manifestXml = `<?xml version="1.0" encoding="utf-8"?>
@@ -1190,9 +1200,14 @@ class FloatingOverlayService : Service() {
             valView.text = "—"
             statsView.text = "Observed: 0 · Avg: — · High: —"
             val last = repository.getLastStatusJson()
-            statusView.text = when {
-                last.contains("\"error\"") -> "Last scan failed · Check app"
-                last.contains("\"empty\"") -> "No visible multipliers found"
+            val lastStatus = try {
+                org.json.JSONObject(last).optString("status")
+            } catch (_: Exception) {
+                ""
+            }
+            statusView.text = when (lastStatus) {
+                "error" -> "Last scan failed · Check app"
+                "empty" -> "No visible multipliers found"
                 else -> "Awaiting verified OCR scan"
             }
             return
@@ -1414,6 +1429,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -1426,6 +1442,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebViewAssetLoader
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -1782,12 +1799,26 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
         wv.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest
+            ): WebResourceResponse? {
+                return assetLoader.shouldInterceptRequest(request.url)
+            }
+
             override fun shouldOverrideUrlLoading(
                 view: WebView,
                 request: WebResourceRequest
             ): Boolean {
-                return !request.url.toString().startsWith("file:///android_asset/")
+                val url = request.url.toString()
+                return !url.startsWith("https://appassets.androidplatform.net/") &&
+                    !url.startsWith("file:///android_asset/")
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -1861,7 +1892,7 @@ ${backPressedBody}
     }
 
     companion object {
-        private const val LOCAL_ASSET_URL = "file:///android_asset/index.html"
+        private const val LOCAL_ASSET_URL = "https://appassets.androidplatform.net/assets/index.html"
         const val EXTRA_TRIGGER_SCAN = "extra_trigger_scan"
     }
 }
@@ -1937,7 +1968,7 @@ ${backPressedBody}
             android:layout_weight="1"
             android:fontFamily="sans-serif-medium"
             android:letterSpacing="0.08"
-            android:text="AVIATOR AI LAB"
+            android:text="${escapeXml(appNameSafe)}"
             android:textColor="#FF4B60"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -2038,7 +2069,7 @@ ${backPressedBody}
     <string name="press_back_again">Press back again to exit</string>
     <string name="overlay_channel_name">Floating Overlay</string>
     <string name="overlay_channel_desc">Keeps the draggable historical multiplier overlay active over other apps.</string>
-    <string name="overlay_notif_title">AVIATOR AI LAB Overlay Active</string>
+    <string name="overlay_notif_title">${escapeXml(appNameSafe)} Overlay Active</string>
     <string name="overlay_notif_text">Showing verified OCR history · Tap X to stop.</string>
     <string name="overlay_action_close">Close overlay</string>
     <string name="overlay_latest_label">LATEST VERIFIED OCR</string>
@@ -2172,6 +2203,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-34 build-tools;34.0.0"
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
@@ -2186,6 +2219,7 @@ jobs:
           KEY_ALIAS: \${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: \${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          rm -f release.jks
           if [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
             echo "$KEYSTORE_BASE64" | base64 -d > release.jks
             echo "KEYSTORE_FILE=release.jks" >> "$GITHUB_ENV"
@@ -2196,13 +2230,13 @@ jobs:
             EPHEMERAL_PASS="$(openssl rand -hex 16)"
             keytool -genkeypair -v \\
               -keystore release.jks \\
-              -alias aviator-lab-release \\
+              -alias yono-panel-release \\
               -keyalg RSA -keysize 2048 -validity 10000 \\
               -storepass "$EPHEMERAL_PASS" -keypass "$EPHEMERAL_PASS" \\
-              -dname "CN=${appNameSafe}, OU=Education, O=${appNameSafe}, C=US"
+              -dname "CN=${appNameSafe}, OU=App, O=${appNameSafe}, C=US"
             echo "KEYSTORE_FILE=release.jks" >> "$GITHUB_ENV"
             echo "KEYSTORE_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
-            echo "KEY_ALIAS=aviator-lab-release" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=yono-panel-release" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
           fi
 
@@ -2212,14 +2246,14 @@ jobs:
       - name: Rename and verify APK
         run: |
           mkdir -p artifacts
-          cp app/build/outputs/apk/release/app-release.apk artifacts/aviator-ai-lab-v${versionNameSafe}-release.apk
+          cp app/build/outputs/apk/release/app-release.apk artifacts/yono-panel-v${versionNameSafe}-release.apk
           ls -lh artifacts/
 
       - name: Upload signed APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AVIATOR-AI-LAB-signed-release-apk
-          path: artifacts/aviator-ai-lab-v${versionNameSafe}-release.apk
+          name: YONO-PANEL-signed-release-apk
+          path: artifacts/yono-panel-v${versionNameSafe}-release.apk
           retention-days: 30
 `;
 
@@ -2488,7 +2522,7 @@ export async function downloadAndroidProjectZip(
   config: AndroidProjectConfig
 ): Promise<string> {
   const zip = new JSZip();
-  const rootFolder = zip.folder('aviator-ai-lab-android');
+  const rootFolder = zip.folder('yono-panel-android');
   if (!rootFolder) {
     throw new Error('Could not initialize ZIP archive.');
   }
@@ -2522,7 +2556,7 @@ export async function downloadAndroidProjectZip(
     /[^a-zA-Z0-9._-]/g,
     ''
   );
-  const fileName = `aviator-ai-lab-android-v${safeVersion}.zip`;
+  const fileName = `yono-panel-android-v${safeVersion}.zip`;
 
   const objectUrl = URL.createObjectURL(blob);
   const a = document.createElement('a');

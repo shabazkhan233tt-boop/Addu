@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_obsidian">#07080B</color>
+    <color name="brand_surface">#100B0E</color>
+    <color name="brand_crimson">#E11D38</color>
+    <color name="brand_crimson_bright">#FF2244</color>
+    <color name="ic_launcher_background">#090A0E</color>
+</resources>

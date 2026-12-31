@@ -12,15 +12,15 @@ interface AndroidPackageViewProps {
 
 export function AndroidPackageView({onPreviewSplash}: AndroidPackageViewProps) {
   const [config, setConfig] = useState<AndroidProjectConfig>({
-    appName: 'AVIATOR AI LAB',
-    packageName: 'com.aviatorailab.app',
+    appName: 'YONO PANEL',
+    packageName: 'com.yonopanel.app',
     versionName: '1.0.0',
     versionCode: 1,
     doubleBackToExit: true,
     persistLocalStorage: true,
   });
   const [selectedPath, setSelectedPath] = useState(
-    'app/src/main/java/com/aviatorailab/app/ScreenCaptureOcrService.kt'
+    'app/src/main/java/com/yonopanel/app/ScreenCaptureOcrService.kt'
   );
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [isZipping, setIsZipping] = useState(false);
@@ -280,7 +280,7 @@ export function AndroidPackageView({onPreviewSplash}: AndroidPackageViewProps) {
                 2. Open the <strong className="text-[#f4f5f7]">Actions</strong>{' '}
                 tab and run{' '}
                 <strong className="text-[#f4f5f7]">
-                  Build Signed Release APK
+                  Build YONO PANEL Signed Release APK
                 </strong>{' '}
                 (add your keystore secrets to reuse the same key for future
                 updates).
@@ -288,7 +288,7 @@ export function AndroidPackageView({onPreviewSplash}: AndroidPackageViewProps) {
               <li>
                 3. Download the{' '}
                 <span className="font-mono-num text-[#f4f5f7]">
-                  AVIATOR-AI-LAB-signed-release-apk
+                  YONO-PANEL-signed-release-apk
                 </span>{' '}
                 artifact and install it on your Android phone.
               </li>

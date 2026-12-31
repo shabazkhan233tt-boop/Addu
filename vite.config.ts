@@ -22,10 +22,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'AVIATOR AI LAB',
-          short_name: 'AVIATOR LAB',
+          name: 'YONO PANEL',
+          short_name: 'YONO PANEL',
           description:
-            'Offline educational crash multiplier statistics simulator.',
+            'Offline multiplier statistics simulator and on-device OCR analyzer.',
           theme_color: '#090a0e',
           background_color: '#090a0e',
           display: 'standalone',

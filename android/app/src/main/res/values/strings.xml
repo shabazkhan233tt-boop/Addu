@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">YONO PANEL</string>
+    <string name="press_back_again">Press back again to exit</string>
+    <string name="overlay_channel_name">Floating Overlay</string>
+    <string name="overlay_channel_desc">Keeps the draggable historical multiplier overlay active over other apps.</string>
+    <string name="overlay_notif_title">YONO PANEL Overlay Active</string>
+    <string name="overlay_notif_text">Showing verified OCR history · Tap X to stop.</string>
+    <string name="overlay_action_close">Close overlay</string>
+    <string name="overlay_latest_label">LATEST VERIFIED OCR</string>
+    <string name="overlay_awaiting_scan">Awaiting verified OCR scan</string>
+    <string name="overlay_action_scan">Scan Screen (OCR)</string>
+    <string name="capture_channel_name">Screen Capture OCR</string>
+    <string name="capture_notif_title">Reading visible screen frame</string>
+    <string name="capture_notif_text">On-device ML Kit OCR in progress.</string>
+</resources>

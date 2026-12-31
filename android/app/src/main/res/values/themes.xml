@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.AviatorAiLab" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/brand_obsidian</item>
+        <item name="android:statusBarColor">@color/brand_obsidian</item>
+        <item name="android:navigationBarColor">@color/brand_obsidian</item>
+        <item name="colorPrimary">@color/brand_crimson</item>
+        <item name="colorAccent">@color/brand_crimson_bright</item>
+    </style>
+
+    <style name="Theme.AviatorAiLab.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/brand_obsidian</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_round</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/brand_obsidian</item>
+        <item name="postSplashScreenTheme">@style/Theme.AviatorAiLab</item>
+    </style>
+</resources>

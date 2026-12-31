@@ -24,7 +24,7 @@ export function SplashScreen({
   return (
     <div
       role="status"
-      aria-label="AVIATOR AI LAB loading"
+      aria-label="YONO PANEL loading"
       onClick={isPreview ? onFinish : undefined}
       className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#090a0e] px-6 ${
         isPreview ? 'cursor-pointer' : ''
@@ -34,13 +34,13 @@ export function SplashScreen({
       <div className="animate-splash-reveal relative flex flex-col items-center text-center">
         <img
           src="/pwa-192x192.png"
-          alt="AVIATOR AI LAB icon"
+          alt="YONO PANEL icon"
           width={96}
           height={96}
           className="h-24 w-24 rounded-[22px] shadow-2xl shadow-black/60"
         />
         <h2 className="font-display mt-6 text-2xl font-bold tracking-[0.14em] text-[#ff465b]">
-          AVIATOR AI LAB
+          YONO PANEL
         </h2>
         <p className="mt-2 text-xs text-[#98a1b2]">
           Educational multiplier statistics simulator

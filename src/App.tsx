@@ -76,7 +76,7 @@ export default function App() {
             }}
             className="font-display shrink-0 whitespace-nowrap text-lg font-bold tracking-[0.08em] text-[#ff3b52] transition-opacity hover:opacity-90"
           >
-            AVIATOR AI LAB
+            YONO PANEL
           </a>
 
           {/* Zone 2: Desktop Single-line Text Navigation Links */}
@@ -182,7 +182,7 @@ export default function App() {
 
       {/* Quiet Footer */}
       <footer className="hidden border-t border-[#221317] py-6 text-center text-xs text-[#8a7c82] md:block">
-        AVIATOR AI LAB · Educational multiplier statistics &amp; OCR historical
+        YONO PANEL · Educational multiplier statistics &amp; OCR historical
         analysis · No live game prediction
       </footer>
 
