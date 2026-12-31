@@ -1,0 +1,6 @@
+{
+  "name": "AVIATOR AI LAB",
+  "description": "Offline educational crash multiplier statistics simulator with installable PWA support and a complete signed Android WebView APK project builder.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

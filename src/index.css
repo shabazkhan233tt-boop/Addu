@@ -1,0 +1,123 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --bg-canvas: #090a0e;
+    --bg-surface: #11141b;
+    --bg-elevated: #171b24;
+    --border-hairline: #252b38;
+    --text-primary: #f4f5f7;
+    --text-muted: #98a1b2;
+    --accent-crimson: #e11d38;
+    --accent-bright: #ff3b52;
+    --accent-neon: #ff2244;
+    --accent-dark-red: #3d0d16;
+    --notice-bg: #1e170e;
+    --notice-border: #6b4b22;
+    --notice-text: #f7d9a6;
+  }
+
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: "DM Sans", system-ui, -apple-system, sans-serif;
+    min-height: 100%;
+    overflow-x: hidden;
+  }
+
+  .font-display {
+    font-family: "Outfit", system-ui, -apple-system, sans-serif;
+  }
+
+  .font-mono-num {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.ambient-crimson-bg {
+  background: radial-gradient(
+      980px 460px at 50% -130px,
+      rgba(255, 34, 68, 0.2),
+      transparent 70%
+    ),
+    radial-gradient(
+      620px 320px at 88% 8%,
+      rgba(120, 12, 30, 0.16),
+      transparent 72%
+    ),
+    #07080b;
+}
+
+.neon-red-ring {
+  box-shadow: 0 0 0 1px rgba(255, 42, 70, 0.72),
+    0 0 18px rgba(255, 34, 68, 0.28);
+}
+
+.neon-red-btn {
+  box-shadow: 0 0 22px rgba(225, 29, 56, 0.34);
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes splash-reveal {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-splash-reveal {
+  animation: splash-reveal 480ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes mult-pop {
+  0% {
+    opacity: 0.4;
+    transform: scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-mult-pop {
+  animation: mult-pop 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes splash-progress {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.animate-splash-progress {
+  animation: splash-progress 750ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

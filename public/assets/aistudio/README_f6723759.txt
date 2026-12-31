@@ -1,0 +1,12 @@
+# AVIATOR AI LAB (Demo)
+
+A mobile-friendly educational multiplier statistics simulator.
+
+## Run
+Open `index.html` in a modern browser. It works offline after the file is saved.
+
+## Important
+This is not connected to Aviator or any betting platform. Generated multipliers are random demo samples, not predictions of future rounds.
+
+## Android APK
+This ZIP contains a web app source, not a compiled APK. To create an APK, wrap the HTML in an Android WebView project and build it with Android Studio/Gradle.
