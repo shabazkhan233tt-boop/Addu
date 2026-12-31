@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/overlay_drag_root"
-    android:layout_width="228dp"
+    android:layout_width="272dp"
     android:layout_height="wrap_content"
     android:background="@drawable/overlay_bg_card"
-    android:elevation="12dp"
+    android:elevation="14dp"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="12dp">
 
+    <!-- Header row: Title + Adjust Area + Close X -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -20,10 +21,20 @@
             android:layout_weight="1"
             android:fontFamily="sans-serif-medium"
             android:letterSpacing="0.08"
-            android:text="YONO PANEL"
+            android:text="@string/app_name"
             android:textColor="#FF4B60"
             android:textSize="11sp"
             android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/overlay_area_btn"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/overlay_btn_secondary"
+            android:contentDescription="@string/overlay_action_area"
+            android:padding="6dp"
+            android:src="@drawable/ic_overlay_area" />
 
         <ImageButton
             android:id="@+id/overlay_close"
@@ -35,55 +46,201 @@
             android:src="@drawable/ic_overlay_close" />
     </LinearLayout>
 
+    <!-- SCANNER ACTIVE status pill -->
+    <TextView
+        android:id="@+id/overlay_scanner_badge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0.06"
+        android:paddingStart="9dp"
+        android:paddingTop="3dp"
+        android:paddingEnd="9dp"
+        android:paddingBottom="3dp"
+        android:text="○ SCANNER STOPPED"
+        android:textColor="#D4C2C8"
+        android:textSize="9sp"
+        android:textStyle="bold" />
+
+    <!-- LAST COMPLETED MULTIPLIER -->
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:letterSpacing="0.06"
-        android:text="@string/overlay_latest_label"
+        android:text="@string/overlay_last_completed_label"
         android:textColor="#B8A3AA"
-        android:textSize="10sp" />
+        android:textSize="9sp" />
 
     <TextView
-        android:id="@+id/overlay_value"
+        android:id="@+id/overlay_last_multiplier"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
         android:fontFamily="monospace"
         android:text="—"
-        android:textColor="#FF2244"
-        android:textSize="32sp"
+        android:textColor="#E5D8DC"
+        android:textSize="28sp"
         android:textStyle="bold" />
 
-    <TextView
-        android:id="@+id/overlay_stats"
+    <!-- Metrics row: RESULTS DETECTED | TOTAL RESULTS READ -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:fontFamily="monospace"
-        android:text="Observed: 0 · Avg: — · High: —"
-        android:textColor="#D4C2C8"
-        android:textSize="10sp" />
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
 
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.05"
+                android:text="@string/overlay_results_detected_label"
+                android:textColor="#9A888F"
+                android:textSize="8sp" />
+
+            <TextView
+                android:id="@+id/overlay_results_detected"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="0"
+                android:textColor="#F4F5F7"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.05"
+                android:text="@string/overlay_total_read_label"
+                android:textColor="#9A888F"
+                android:textSize="8sp" />
+
+            <TextView
+                android:id="@+id/overlay_total_read"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="0"
+                android:textColor="#F4F5F7"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Coloured multiplier cards strip -->
     <TextView
-        android:id="@+id/overlay_status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
-        android:text="@string/overlay_awaiting_scan"
+        android:layout_marginTop="8dp"
+        android:letterSpacing="0.05"
+        android:text="@string/overlay_recent_cards_label"
         android:textColor="#9A888F"
-        android:textSize="10sp" />
+        android:textSize="8sp" />
 
     <TextView
-        android:id="@+id/overlay_scan_btn"
+        android:id="@+id/overlay_empty_cards"
         android:layout_width="match_parent"
-        android:layout_height="34dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/overlay_awaiting_scan"
+        android:textColor="#8A767E"
+        android:textSize="10sp" />
+
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/overlay_cards_container"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:visibility="gone" />
+    </HorizontalScrollView>
+
+    <!-- OCR ERROR readout -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="7dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.05"
+            android:text="@string/overlay_ocr_error_label"
+            android:textColor="#9A888F"
+            android:textSize="8sp" />
+
+        <TextView
+            android:id="@+id/overlay_ocr_error"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:text="None"
+            android:textColor="#9A888F"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <!-- START SCANNING & STOP SCANNING real action buttons -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:background="@drawable/overlay_btn_scan"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/overlay_start_scan_btn"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/overlay_btn_scan"
+            android:gravity="center"
+            android:text="@string/overlay_action_start_scan"
+            android:textColor="#FFFFFF"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/overlay_stop_scan_btn"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:background="@drawable/overlay_btn_stop"
+            android:gravity="center"
+            android:text="@string/overlay_action_stop_scan"
+            android:textColor="#FFD1D8"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Colour legend & honesty note -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
         android:gravity="center"
-        android:text="@string/overlay_action_scan"
-        android:textColor="#FFFFFF"
-        android:textSize="12sp"
-        android:textStyle="bold" />
+        android:text="&lt;2x Blue · 2-9.99x Purple · 10x+ Pink · Historical OCR"
+        android:textColor="#7D6A71"
+        android:textSize="8sp" />
 
 </LinearLayout>

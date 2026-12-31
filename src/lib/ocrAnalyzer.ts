@@ -375,32 +375,151 @@ export async function analyzeImageForMultipliers(
   }
 }
 
+export interface ScanRegion {
+  leftPct: number;
+  topPct: number;
+  widthPct: number;
+  heightPct: number;
+}
+
+export const DEFAULT_SCAN_REGION: ScanRegion = {
+  leftPct: 0.04,
+  topPct: 0.14,
+  widthPct: 0.92,
+  heightPct: 0.09,
+};
+
+export function clampScanRegion(region: ScanRegion): ScanRegion {
+  const widthPct = Math.min(1, Math.max(0.16, Number(region.widthPct) || 0.92));
+  const heightPct = Math.min(
+    0.5,
+    Math.max(0.04, Number(region.heightPct) || 0.09)
+  );
+  const leftPct = Math.min(
+    Math.max(0, 1 - widthPct),
+    Math.max(0, Number(region.leftPct) || 0)
+  );
+  const topPct = Math.min(
+    Math.max(0, 1 - heightPct),
+    Math.max(0, Number(region.topPct) || 0)
+  );
+  return {leftPct, topPct, widthPct, heightPct};
+}
+
+/**
+ * Deduplicates consecutive OCR reads of a scrolling newest-first multiplier strip.
+ * Matches suffix of `current` against prefix of `previous` so unchanged frames add 0 duplicates
+ * and only newly completed rounds are returned.
+ */
+export function dedupeScannedStrip(
+  previous: number[],
+  current: number[]
+): number[] {
+  if (current.length === 0) return [];
+  if (previous.length === 0) return current;
+
+  const approxEq = (a: number, b: number) => Math.abs(a - b) < 0.005;
+
+  if (
+    previous.length === current.length &&
+    previous.every((v, idx) => approxEq(v, current[idx]))
+  ) {
+    return [];
+  }
+
+  const maxOverlap = Math.min(previous.length, current.length);
+  for (let overlap = maxOverlap; overlap >= 1; overlap--) {
+    let matches = true;
+    for (let i = 0; i < overlap; i++) {
+      if (!approxEq(current[current.length - overlap + i], previous[i])) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) {
+      return current.slice(0, current.length - overlap);
+    }
+  }
+
+  if (current.length >= 2 && previous.length >= 2) {
+    for (let shift = 1; shift < current.length; shift++) {
+      const len = Math.min(current.length - shift, previous.length);
+      if (len < 2) break;
+      let matches = true;
+      for (let i = 0; i < len; i++) {
+        if (!approxEq(current[shift + i], previous[i])) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) {
+        return current.slice(0, shift);
+      }
+    }
+  }
+
+  return current;
+}
+
+export async function analyzeVideoFrameRegion(
+  video: HTMLVideoElement,
+  region: ScanRegion
+): Promise<OcrScanResult> {
+  const vw = video.videoWidth || 0;
+  const vh = video.videoHeight || 0;
+  if (vw < 16 || vh < 16) {
+    throw new Error('Screen capture video frame is not ready yet.');
+  }
+
+  const safe = clampScanRegion(region);
+  const sx = Math.floor(safe.leftPct * vw);
+  const sy = Math.floor(safe.topPct * vh);
+  const sw = Math.max(1, Math.min(vw - sx, Math.floor(safe.widthPct * vw)));
+  const sh = Math.max(1, Math.min(vh - sy, Math.floor(safe.heightPct * vh)));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = sw;
+  canvas.height = sh;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Could not initialize ROI crop canvas.');
+  }
+  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
+  const dataUrl = canvas.toDataURL('image/png');
+  return analyzeImageForMultipliers(dataUrl, 'auto');
+}
+
 export function getMultiplierTier(value: number): {
   label: string;
   colorClass: string;
   borderClass: string;
   bgClass: string;
+  hex: string;
 } {
   if (value >= 10) {
     return {
-      label: 'High',
-      colorClass: 'text-[#ff465e]',
-      borderClass: 'border-[#ff2a46]/65',
-      bgClass: 'bg-[#2a0c13]',
+      label: 'PINK',
+      colorClass: 'text-[#f472b6]',
+      borderClass: 'border-[#ec4899]/80',
+      bgClass: 'bg-[#340f24]',
+      hex: '#EC4899',
     };
   }
   if (value >= 2) {
     return {
-      label: 'Mid',
-      colorClass: 'text-[#ff8a98]',
-      borderClass: 'border-[#6d202d]',
-      bgClass: 'bg-[#1d0e13]',
+      label: 'PURPLE',
+      colorClass: 'text-[#c084fc]',
+      borderClass: 'border-[#a855f7]/80',
+      bgClass: 'bg-[#241138]',
+      hex: '#A855F7',
     };
   }
   return {
-    label: 'Low',
-    colorClass: 'text-[#d8dde6]',
-    borderClass: 'border-[#33272c]',
-    bgClass: 'bg-[#141115]',
+    label: 'LIGHT BLUE',
+    colorClass: 'text-[#38bdf8]',
+    borderClass: 'border-[#38bdf8]/80',
+    bgClass: 'bg-[#0b2433]',
+    hex: '#38BDF8',
   };
 }
+

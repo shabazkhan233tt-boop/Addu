@@ -3,6 +3,24 @@ import {
   ENHANCED_OFFLINE_HTML_SOURCE,
   ORIGINAL_HTML_SOURCE,
 } from '../data/originalHtml';
+import {
+  RAW_colorsXml,
+  RAW_floatingOverlayServiceKt,
+  RAW_mainActivityKt,
+  RAW_manifestXml,
+  RAW_multiplierOcrEngineKt,
+  RAW_observedHistoryRepoKt,
+  RAW_overlayAreaVectorXml,
+  RAW_overlayBtnSecondaryXml,
+  RAW_overlayBtnStopXml,
+  RAW_overlayFloatingLayoutXml,
+  RAW_overlayRegionFrameXml,
+  RAW_overlayRegionSelectorXml,
+  RAW_overlayResizeHandleXml,
+  RAW_scanRegionConfigKt,
+  RAW_screenCaptureServiceKt,
+  RAW_stringsXml,
+} from '../data/androidScannerSources';
 
 export interface AndroidProjectConfig {
   appName: string;
@@ -2310,45 +2328,56 @@ Native Kotlin Android application combining:
 - **No \`INTERNET\` permission** — all OCR and local statistics stay strictly on-device.
 `;
 
+  const withPkg = (src: string) => src.replaceAll('com.yonopanel.app', pkg);
+  const withAppName = (src: string) =>
+    src.replaceAll('YONO PANEL', escapeXml(appNameSafe));
+
   return [
     {
-      path: `app/src/main/java/${pkgPath}/ScreenCaptureOcrService.kt`,
-      content: screenCaptureServiceKt,
+      path: `app/src/main/java/${pkgPath}/ScanRegionConfig.kt`,
+      content: withPkg(RAW_scanRegionConfigKt),
       language: 'kotlin',
       summary:
-        'Real MediaProjection + VirtualDisplay + ImageReader capture service triggering on-device ML Kit OCR and reporting real results or errors.',
+        'Configurable ROI scan region model & SharedPreferences store for cropping only the recent multiplier history strip.',
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/ScreenCaptureOcrService.kt`,
+      content: withPkg(RAW_screenCaptureServiceKt),
+      language: 'kotlin',
+      summary:
+        'Continuous MediaProjection + VirtualDisplay ROI scanner cropping only the history area with START/STOP controls and real error reporting.',
     },
     {
       path: `app/src/main/java/${pkgPath}/MultiplierOcrEngine.kt`,
-      content: multiplierOcrEngineKt,
+      content: withPkg(RAW_multiplierOcrEngineKt),
       language: 'kotlin',
       summary:
-        'On-device ML Kit Text Recognition OCR engine with dark-UI contrast retry, strict x-suffix parsing, and explicit error/empty states.',
+        'On-device ML Kit OCR engine with ROI upscaling, dark-UI contrast retry, strict completed x-suffix parsing, and Light Blue/Purple/Pink tier classification.',
     },
     {
       path: `app/src/main/java/${pkgPath}/ObservedHistoryRepository.kt`,
-      content: observedHistoryRepoKt,
+      content: withPkg(RAW_observedHistoryRepoKt),
       language: 'kotlin',
       summary:
-        'Persistent SharedPreferences JSON store for verified OCR multipliers and real summary stats (count, avg, high, low, median).',
+        'Persistent SharedPreferences store with suffix/prefix strip deduplication, total results read, OCR error tracking, and coloured card snapshots.',
     },
     {
       path: `app/src/main/java/${pkgPath}/FloatingOverlayService.kt`,
-      content: floatingOverlayServiceKt,
+      content: withPkg(RAW_floatingOverlayServiceKt),
       language: 'kotlin',
       summary:
-        'Draggable system-wide floating overlay showing latest verified OCR value & historical stats with Scan Screen trigger and clean X close.',
+        'Native WindowManager floating overlay with coloured cards, 5 live readouts, START/STOP SCANNING, and draggable/resizable ROI selector.',
     },
     {
       path: `app/src/main/java/${pkgPath}/MainActivity.kt`,
-      content: mainActivityKt,
+      content: withPkg(RAW_mainActivityKt),
       language: 'kotlin',
       summary:
-        'Kotlin host coordinating SYSTEM_ALERT_WINDOW, MediaProjection consent, gallery OCR, broadcast sync, and WebView JS bridge.',
+        'Kotlin host coordinating SYSTEM_ALERT_WINDOW, MediaProjection consent, WebViewAssetLoader, ROI region bridge, and live scanner broadcasts.',
     },
     {
       path: 'app/src/main/AndroidManifest.xml',
-      content: manifestXml,
+      content: RAW_manifestXml,
       language: 'xml',
       summary:
         'Declares SYSTEM_ALERT_WINDOW, specialUse overlay FGS, mediaProjection capture FGS, and zero INTERNET permission.',
@@ -2362,10 +2391,17 @@ Native Kotlin Android application combining:
     },
     {
       path: 'app/src/main/res/layout/overlay_floating_card.xml',
-      content: overlayFloatingLayoutXml,
+      content: RAW_overlayFloatingLayoutXml,
       language: 'xml',
       summary:
-        'Neon-red-bordered floating overlay showing verified OCR multiplier, stats line, error/status text, and Scan Screen button.',
+        'Floating overlay layout with SCANNER ACTIVE badge, 5 live readouts, horizontal coloured multiplier card strip, Adjust Area, and START/STOP SCANNING buttons.',
+    },
+    {
+      path: 'app/src/main/res/layout/overlay_region_selector.xml',
+      content: RAW_overlayRegionSelectorXml,
+      language: 'xml',
+      summary:
+        'Native draggable and resizable ROI scan area frame with SAVE and CANCEL buttons.',
     },
     {
       path: '.github/workflows/build-apk.yml',
@@ -2391,7 +2427,37 @@ Native Kotlin Android application combining:
       path: 'app/src/main/res/drawable/overlay_btn_scan.xml',
       content: overlayBtnScanXml,
       language: 'xml',
-      summary: 'Crimson rounded button drawable for Scan Screen (OCR) inside the floating overlay.',
+      summary: 'Crimson rounded button drawable for START SCANNING inside the floating overlay.',
+    },
+    {
+      path: 'app/src/main/res/drawable/overlay_btn_stop.xml',
+      content: RAW_overlayBtnStopXml,
+      language: 'xml',
+      summary: 'Dark crimson outlined drawable for STOP SCANNING inside the floating overlay.',
+    },
+    {
+      path: 'app/src/main/res/drawable/overlay_btn_secondary.xml',
+      content: RAW_overlayBtnSecondaryXml,
+      language: 'xml',
+      summary: 'Circular secondary button background for Adjust Area inside the overlay header.',
+    },
+    {
+      path: 'app/src/main/res/drawable/overlay_region_frame.xml',
+      content: RAW_overlayRegionFrameXml,
+      language: 'xml',
+      summary: 'Neon-red dashed ROI border drawable for aligning the recent multiplier history area.',
+    },
+    {
+      path: 'app/src/main/res/drawable/overlay_resize_handle.xml',
+      content: RAW_overlayResizeHandleXml,
+      language: 'xml',
+      summary: 'Corner resize knob drawable for resizing the ROI selection frame.',
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_overlay_area.xml',
+      content: RAW_overlayAreaVectorXml,
+      language: 'xml',
+      summary: 'Vector crop/scan-area icon for opening the ROI selector from the overlay.',
     },
     {
       path: 'app/src/main/res/drawable/overlay_btn_close.xml',
@@ -2419,15 +2485,15 @@ Native Kotlin Android application combining:
     },
     {
       path: 'app/src/main/res/values/colors.xml',
-      content: colorsXml,
+      content: RAW_colorsXml,
       language: 'xml',
-      summary: 'Brand obsidian and neon crimson color palette resources.',
+      summary: 'Brand obsidian/crimson palette plus Light Blue, Purple, and Pink multiplier tier colours.',
     },
     {
       path: 'app/src/main/res/values/strings.xml',
-      content: stringsXml,
+      content: withAppName(RAW_stringsXml),
       language: 'xml',
-      summary: 'App label, notification channels, and verified OCR overlay copy.',
+      summary: 'App label, notification channels, and Recent Multiplier Area Scanner labels.',
     },
     {
       path: 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',

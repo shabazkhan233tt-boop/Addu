@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingOverlayStart = false
     private lateinit var repository: ObservedHistoryRepository
+    private lateinit var regionStore: ScanRegionStore
 
     private val galleryLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -95,16 +96,18 @@ class MainActivity : AppCompatActivity() {
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
             val captureIntent = Intent(this, ScreenCaptureOcrService::class.java).apply {
+                action = ScreenCaptureOcrService.ACTION_START_SCANNING
                 putExtra(ScreenCaptureOcrService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(ScreenCaptureOcrService.EXTRA_RESULT_DATA, result.data)
             }
             ContextCompat.startForegroundService(this, captureIntent)
-            notifyCaptureStatus("capturing", "Screen capture granted — reading visible frame with ML Kit OCR.")
+            notifyCaptureStatus("scanning", "MediaProjection granted — scanning recent multiplier area.")
         } else {
             val msg = "Screen capture permission denied. No values were captured or fabricated."
             repository.saveLastStatus("denied", msg, 0)
             notifyCaptureStatus("denied", msg)
         }
+        syncOverlayStateToJs()
     }
 
     private val overlayPermissionLauncher = registerForActivityResult(
@@ -152,18 +155,25 @@ class MainActivity : AppCompatActivity() {
             val intent = Intent(this, FloatingOverlayService::class.java).apply {
                 action = FloatingOverlayService.ACTION_REFRESH_FROM_REPO
             }
-            startService(intent)
+            try {
+                startService(intent)
+            } catch (_: Exception) {
+            }
         }
     }
 
-    private fun launchOverlayService() {
+    private fun launchOverlayService(openRegionSelector: Boolean = false) {
         val intent = Intent(this, FloatingOverlayService::class.java).apply {
-            action = FloatingOverlayService.ACTION_START
+            action = if (openRegionSelector) {
+                FloatingOverlayService.ACTION_OPEN_REGION_SELECTOR
+            } else {
+                FloatingOverlayService.ACTION_START
+            }
         }
         ContextCompat.startForegroundService(this, intent)
     }
 
-    private fun requestAndStartOverlay() {
+    private fun requestAndStartOverlay(openRegionSelector: Boolean = false) {
         if (!Settings.canDrawOverlays(this)) {
             pendingOverlayStart = true
             val intent = Intent(
@@ -185,7 +195,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        launchOverlayService()
+        launchOverlayService(openRegionSelector)
         syncOverlayStateToJs()
     }
 
@@ -202,6 +212,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun stopAreaScanner() {
+        val intent = Intent(this, ScreenCaptureOcrService::class.java).apply {
+            action = ScreenCaptureOcrService.ACTION_STOP_SCANNING
+        }
+        try {
+            startService(intent)
+        } catch (_: Exception) {
+        }
+        syncOverlayStateToJs()
+    }
+
     private fun syncOverlayStateToJs() {
         val wv = webView ?: return
         val granted = Settings.canDrawOverlays(this)
@@ -209,9 +230,16 @@ class MainActivity : AppCompatActivity() {
         val latest = repository.computeStats().latestValue?.let {
             String.format(java.util.Locale.US, "%.2fx", it)
         } ?: ""
+        val snapshotJson = JSONObject.quote(
+            repository.getDashboardSnapshotJson(ScreenCaptureOcrService.isScanning)
+        )
         wv.post {
             wv.evaluateJavascript(
                 "window.__onAndroidOverlayState && window.__onAndroidOverlayState($granted, $running, '$latest');",
+                null
+            )
+            wv.evaluateJavascript(
+                "window.__onAndroidScannerState && window.__onAndroidScannerState($snapshotJson);",
                 null
             )
         }
@@ -236,6 +264,49 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun startAreaScanner() {
+            runOnUiThread { requestRealScreenCapture() }
+        }
+
+        @JavascriptInterface
+        fun stopAreaScanner() {
+            runOnUiThread { this@MainActivity.stopAreaScanner() }
+        }
+
+        @JavascriptInterface
+        fun isAreaScannerActive(): Boolean = ScreenCaptureOcrService.isScanning
+
+        @JavascriptInterface
+        fun getScanRegionJson(): String = regionStore.toJsonString()
+
+        @JavascriptInterface
+        fun setScanRegionJson(json: String?): Boolean {
+            val parsed = ScanRegion.fromJson(json) ?: return false
+            regionStore.saveRegion(parsed)
+            if (ScreenCaptureOcrService.isScanning) {
+                val updateIntent = Intent(this@MainActivity, ScreenCaptureOcrService::class.java).apply {
+                    action = ScreenCaptureOcrService.ACTION_UPDATE_REGION
+                }
+                try {
+                    startService(updateIntent)
+                } catch (_: Exception) {
+                }
+            }
+            refreshOverlayDataIfRunning()
+            syncOverlayStateToJs()
+            return true
+        }
+
+        @JavascriptInterface
+        fun openRegionSelector() {
+            runOnUiThread { requestAndStartOverlay(openRegionSelector = true) }
+        }
+
+        @JavascriptInterface
+        fun getScannerDashboardJson(): String =
+            repository.getDashboardSnapshotJson(ScreenCaptureOcrService.isScanning)
+
+        @JavascriptInterface
         fun scanGalleryScreenshot() {
             runOnUiThread {
                 val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
@@ -248,17 +319,18 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun startOverlay() {
-            runOnUiThread { requestAndStartOverlay() }
+            runOnUiThread { requestAndStartOverlay(false) }
         }
 
         @JavascriptInterface
         fun reopenOverlay() {
-            runOnUiThread { requestAndStartOverlay() }
+            runOnUiThread { requestAndStartOverlay(false) }
         }
 
         @JavascriptInterface
         fun stopOverlay() {
             runOnUiThread {
+                this@MainActivity.stopAreaScanner()
                 val intent = Intent(this@MainActivity, FloatingOverlayService::class.java).apply {
                     action = FloatingOverlayService.ACTION_STOP
                 }
@@ -323,6 +395,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         repository = ObservedHistoryRepository(this)
+        regionStore = ScanRegionStore(this)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.parseColor("#07080B")
@@ -488,7 +561,7 @@ class MainActivity : AppCompatActivity() {
             destroy()
         }
         webView = null
-        // Intentionally leave FloatingOverlayService alive while switching apps.
+        // Intentionally leave FloatingOverlayService and active scanner alive while switching apps.
         super.onDestroy()
     }
 

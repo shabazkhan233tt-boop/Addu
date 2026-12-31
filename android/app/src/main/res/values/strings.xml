@@ -3,14 +3,20 @@
     <string name="app_name">YONO PANEL</string>
     <string name="press_back_again">Press back again to exit</string>
     <string name="overlay_channel_name">Floating Overlay</string>
-    <string name="overlay_channel_desc">Keeps the draggable historical multiplier overlay active over other apps.</string>
+    <string name="overlay_channel_desc">Keeps the draggable recent multiplier area scanner overlay active over other apps.</string>
     <string name="overlay_notif_title">YONO PANEL Overlay Active</string>
     <string name="overlay_notif_text">Showing verified OCR history · Tap X to stop.</string>
     <string name="overlay_action_close">Close overlay</string>
-    <string name="overlay_latest_label">LATEST VERIFIED OCR</string>
-    <string name="overlay_awaiting_scan">Awaiting verified OCR scan</string>
-    <string name="overlay_action_scan">Scan Screen (OCR)</string>
-    <string name="capture_channel_name">Screen Capture OCR</string>
-    <string name="capture_notif_title">Reading visible screen frame</string>
-    <string name="capture_notif_text">On-device ML Kit OCR in progress.</string>
+    <string name="overlay_action_area">Adjust scan area</string>
+    <string name="overlay_last_completed_label">LAST COMPLETED MULTIPLIER</string>
+    <string name="overlay_results_detected_label">RESULTS DETECTED</string>
+    <string name="overlay_total_read_label">TOTAL RESULTS READ</string>
+    <string name="overlay_recent_cards_label">RECENT MULTIPLIERS (COLOURED)</string>
+    <string name="overlay_ocr_error_label">OCR ERROR</string>
+    <string name="overlay_awaiting_scan">Awaiting verified ROI OCR scan</string>
+    <string name="overlay_action_start_scan">START SCANNING</string>
+    <string name="overlay_action_stop_scan">STOP SCANNING</string>
+    <string name="capture_channel_name">Recent Multiplier Area Scanner</string>
+    <string name="capture_notif_title">Area Scanner Active</string>
+    <string name="capture_notif_text">Reading recent multiplier history region with on-device ML Kit OCR.</string>
 </resources>

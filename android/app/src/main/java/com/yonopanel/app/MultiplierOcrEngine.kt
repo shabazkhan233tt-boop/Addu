@@ -15,6 +15,32 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.Locale
 import kotlin.math.roundToLong
 
+enum class MultiplierTier(
+    val label: String,
+    val textColorHex: String,
+    val bgColorHex: String,
+    val borderColorHex: String
+) {
+    LIGHT_BLUE(
+        label = "LIGHT BLUE",
+        textColorHex = "#38BDF8",
+        bgColorHex = "#0B2433",
+        borderColorHex = "#38BDF8"
+    ),
+    PURPLE(
+        label = "PURPLE",
+        textColorHex = "#C084FC",
+        bgColorHex = "#241138",
+        borderColorHex = "#A855F7"
+    ),
+    PINK(
+        label = "PINK",
+        textColorHex = "#F472B6",
+        bgColorHex = "#340F24",
+        borderColorHex = "#EC4899"
+    )
+}
+
 data class ExtractedMultiplier(
     val value: Double,
     val rawText: String,
@@ -45,13 +71,24 @@ sealed class OcrExtractionResult {
 
 object MultiplierOcrEngine {
 
-    private val attachedPattern = Regex("""^(\d{1,4}(?:[.,]\d{1,2})?)[xX×]$""")
-    private val embeddedPattern = Regex("""(\d{1,4}[.,]\d{1,2})[xX×]""")
-    private val numberOnlyPattern = Regex("""^\d{1,4}(?:[.,]\d{1,2})?$""")
+    // Strict completed-multiplier patterns (must end cleanly with x / X / ×)
+    private val attachedPattern = Regex("""^(\d{1,4}[.,]\d{1,2})[xX×]$""")
+    private val integerAttachedPattern = Regex("""^(\d{1,4})[xX×]$""")
+    private val embeddedPattern = Regex("""(?<![\d.,])(\d{1,4}[.,]\d{1,2})[xX×](?![\d.,a-zA-Z])""")
+    private val numberOnlyPattern = Regex("""^\d{1,4}[.,]\d{1,2}$|^\d{1,4}$""")
     private val suffixOnlyPattern = Regex("""^[xX×]$""")
+    private val invalidFragmentChars = Regex("""[…?\-~_*]|\.{2,}""")
 
     private val recognizer by lazy {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    }
+
+    fun classifyTier(value: Double): MultiplierTier {
+        return when {
+            value >= 10.0 -> MultiplierTier.PINK
+            value >= 2.0 -> MultiplierTier.PURPLE
+            else -> MultiplierTier.LIGHT_BLUE
+        }
     }
 
     fun analyzeBitmap(
@@ -60,29 +97,47 @@ object MultiplierOcrEngine {
         callback: (OcrExtractionResult) -> Unit
     ) {
         if (bitmap.isRecycled || bitmap.width < 16 || bitmap.height < 16) {
-            callback(OcrExtractionResult.Failure("Captured image is empty or invalid.", source))
+            callback(OcrExtractionResult.Failure("Captured scan area is empty or too small.", source))
             return
         }
 
-        // First pass: original bitmap
-        val input = InputImage.fromBitmap(bitmap, 0)
+        // Upscale short horizontal history strips so ML Kit reads small pill digits cleanly
+        val working = if (bitmap.height < 140) {
+            val scale = (180f / bitmap.height.coerceAtLeast(1)).coerceIn(1.5f, 3.0f)
+            val targetW = (bitmap.width * scale).toInt().coerceAtMost(2400)
+            val targetH = (bitmap.height * scale).toInt().coerceAtMost(720)
+            Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+        } else {
+            bitmap
+        }
+        val ownsWorking = working !== bitmap
+
+        fun cleanupAndEmit(result: OcrExtractionResult) {
+            if (ownsWorking && !working.isRecycled) {
+                working.recycle()
+            }
+            callback(result)
+        }
+
+        // First pass: direct bitmap
+        val input = InputImage.fromBitmap(working, 0)
         recognizer.process(input)
             .addOnSuccessListener { visionText ->
                 val direct = parseVisionText(visionText)
                 if (direct.isNotEmpty()) {
-                    callback(OcrExtractionResult.Success(direct, visionText.text.trim(), source))
+                    cleanupAndEmit(OcrExtractionResult.Success(direct, visionText.text.trim(), source))
                     return@addOnSuccessListener
                 }
 
-                // Second pass: contrast-boosted grayscale copy for dark UI screenshots
-                val enhanced = createHighContrastCopy(bitmap)
+                // Second pass: contrast-boosted grayscale copy for dark Aviator history pills
+                val enhanced = createHighContrastCopy(working)
                 val enhancedInput = InputImage.fromBitmap(enhanced, 0)
                 recognizer.process(enhancedInput)
                     .addOnSuccessListener { enhancedText ->
                         enhanced.recycle()
                         val retry = parseVisionText(enhancedText)
                         if (retry.isNotEmpty()) {
-                            callback(
+                            cleanupAndEmit(
                                 OcrExtractionResult.Success(
                                     retry,
                                     enhancedText.text.trim(),
@@ -90,10 +145,10 @@ object MultiplierOcrEngine {
                                 )
                             )
                         } else {
-                            callback(
+                            cleanupAndEmit(
                                 OcrExtractionResult.NoMultipliersFound(
                                     rawText = enhancedText.text.trim().ifBlank { visionText.text.trim() },
-                                    message = "No visible multipliers ending in 'x' were detected. Never fabricating fake values.",
+                                    message = "No completed multipliers ending in 'x' detected in scan area.",
                                     source = source
                                 )
                             )
@@ -101,7 +156,7 @@ object MultiplierOcrEngine {
                     }
                     .addOnFailureListener { ex ->
                         enhanced.recycle()
-                        callback(
+                        cleanupAndEmit(
                             OcrExtractionResult.Failure(
                                 message = "On-device OCR failed: ${ex.localizedMessage ?: "unknown error"}",
                                 source = source
@@ -110,7 +165,7 @@ object MultiplierOcrEngine {
                     }
             }
             .addOnFailureListener { ex ->
-                callback(
+                cleanupAndEmit(
                     OcrExtractionResult.Failure(
                         message = "On-device OCR failed: ${ex.localizedMessage ?: "unknown error"}",
                         source = source
@@ -152,8 +207,11 @@ object MultiplierOcrEngine {
         }
     }
 
-    private fun parseMultiplier(token: String): Double? {
+    private fun parseCompletedMultiplier(token: String): Double? {
+        if (token.isBlank() || invalidFragmentChars.containsMatchIn(token)) return null
         val normalized = token.replace(',', '.')
+        // Reject leading/trailing dots like ".25" or "3."
+        if (normalized.startsWith('.') || normalized.endsWith('.')) return null
         val value = normalized.toDoubleOrNull() ?: return null
         if (!value.isFinite() || value < 1.0 || value > 10000.0) return null
         return (value * 100.0).roundToLong() / 100.0
@@ -170,14 +228,20 @@ object MultiplierOcrEngine {
                     val raw = el.text.trim()
                     val box = el.boundingBox
 
+                    if (invalidFragmentChars.containsMatchIn(raw)) {
+                        i++
+                        continue
+                    }
+
                     val attached = attachedPattern.find(raw)
+                        ?: integerAttachedPattern.find(raw)
                     if (attached != null) {
-                        val value = parseMultiplier(attached.groupValues[1])
+                        val value = parseCompletedMultiplier(attached.groupValues[1])
                         if (value != null) {
                             found.add(
                                 ExtractedMultiplier(
                                     value = value,
-                                    rawText = raw,
+                                    rawText = String.format(Locale.US, "%.2fx", value),
                                     left = box?.left ?: 0,
                                     top = box?.top ?: 0,
                                     right = box?.right ?: 0,
@@ -191,7 +255,7 @@ object MultiplierOcrEngine {
 
                     val embedded = embeddedPattern.find(raw)
                     if (embedded != null) {
-                        val value = parseMultiplier(embedded.groupValues[1])
+                        val value = parseCompletedMultiplier(embedded.groupValues[1])
                         if (value != null) {
                             found.add(
                                 ExtractedMultiplier(
@@ -213,13 +277,13 @@ object MultiplierOcrEngine {
                         numberOnlyPattern.matches(raw) &&
                         suffixOnlyPattern.matches(elements[i + 1].text.trim())
                     ) {
-                        val value = parseMultiplier(raw)
+                        val value = parseCompletedMultiplier(raw)
                         val nextBox = elements[i + 1].boundingBox
                         if (value != null) {
                             found.add(
                                 ExtractedMultiplier(
                                     value = value,
-                                    rawText = raw + elements[i + 1].text.trim(),
+                                    rawText = String.format(Locale.US, "%.2fx", value),
                                     left = minOf(box?.left ?: 0, nextBox?.left ?: 0),
                                     top = minOf(box?.top ?: 0, nextBox?.top ?: 0),
                                     right = maxOf(box?.right ?: 0, nextBox?.right ?: 0),
@@ -236,9 +300,9 @@ object MultiplierOcrEngine {
             }
         }
 
-        // Order top-to-bottom, left-to-right to mirror history strips
+        // Order top-to-bottom, left-to-right to mirror recent history strips
         return found.sortedWith(
-            compareBy<ExtractedMultiplier>({ it.top / 40 }, { it.left })
+            compareBy<ExtractedMultiplier>({ it.top / 36 }, { it.left })
         )
     }
 
@@ -246,7 +310,7 @@ object MultiplierOcrEngine {
         val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val contrast = 1.6f
+        val contrast = 1.75f
         val translate = (-0.5f * contrast + 0.5f) * 255f
         val matrix = ColorMatrix(
             floatArrayOf(

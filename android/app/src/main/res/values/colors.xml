@@ -5,4 +5,7 @@
     <color name="brand_crimson">#E11D38</color>
     <color name="brand_crimson_bright">#FF2244</color>
     <color name="ic_launcher_background">#090A0E</color>
+    <color name="tier_light_blue">#38BDF8</color>
+    <color name="tier_purple">#A855F7</color>
+    <color name="tier_pink">#EC4899</color>
 </resources>

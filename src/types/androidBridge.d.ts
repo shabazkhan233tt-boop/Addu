@@ -1,5 +1,12 @@
 interface AviatorAndroidBridgeApi {
   requestScreenCapture?: () => void;
+  startAreaScanner?: () => void;
+  stopAreaScanner?: () => void;
+  isAreaScannerActive?: () => boolean;
+  getScanRegionJson?: () => string;
+  setScanRegionJson?: (json: string) => boolean;
+  openRegionSelector?: () => void;
+  getScannerDashboardJson?: () => string;
   scanGalleryScreenshot?: () => void;
   startOverlay?: () => void;
   reopenOverlay?: () => void;
@@ -23,6 +30,7 @@ declare global {
       isRunning: boolean,
       latestVerified?: string
     ) => void;
+    __onAndroidScannerState?: (snapshotJson: string) => void;
   }
 }
 
