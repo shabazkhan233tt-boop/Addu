@@ -17,6 +17,7 @@ import {
 import {
   analyzeVideoFrameRegion,
   clampScanRegion,
+  computeHistoricalFollowUp,
   dedupeScannedStrip,
   DEFAULT_SCAN_REGION,
   getMultiplierTier,
@@ -43,6 +44,8 @@ interface ColourOverlaySnapshot {
   readStatus: ReadStatus;
   ocrError: string;
   lastColour: ColourChip | null;
+  followUpColour: ColourChip | null;
+  followUpIsTie: boolean;
   recentColours: ColourChip[];
   region: ScanRegion;
 }
@@ -171,11 +174,19 @@ function readColourSnapshot(
           parsed.lastColourName === 'PINK'
             ? tierToChip('latest', parsed.lastColourName)
             : null;
+        const followUp =
+          parsed.followUpColourName === 'LIGHT BLUE' ||
+          parsed.followUpColourName === 'PURPLE' ||
+          parsed.followUpColourName === 'PINK'
+            ? tierToChip('followup', parsed.followUpColourName)
+            : null;
         return {
           scannerActive: Boolean(parsed.scannerActive),
           readStatus: parsed.readStatus as ReadStatus,
           ocrError: typeof parsed.ocrError === 'string' ? parsed.ocrError : '',
           lastColour: last,
+          followUpColour: followUp,
+          followUpIsTie: Boolean(parsed.followUpIsTie),
           recentColours: chips,
           region: parsed.region
             ? clampScanRegion(parsed.region)
@@ -192,6 +203,7 @@ function readColourSnapshot(
     const tier = getMultiplierTier(entry.value);
     return tierToChip(entry.id, tier.label);
   });
+  const followUpStats = computeHistoricalFollowUp(list);
   return {
     scannerActive: fallbackActive,
     readStatus:
@@ -200,6 +212,10 @@ function readColourSnapshot(
         : fallbackReadStatus,
     ocrError: fallbackError,
     lastColour: chips.length > 0 ? chips[0] : null,
+    followUpColour: followUpStats.topFollowUpColour
+      ? tierToChip('followup', followUpStats.topFollowUpColour)
+      : null,
+    followUpIsTie: followUpStats.isTie,
     recentColours: chips,
     region: fallbackRegion,
   };
@@ -208,11 +224,15 @@ function readColourSnapshot(
 interface FloatingOverlayPanelProps {
   onOpenAndroidPackage: () => void;
   onOpenAnalyzer: () => void;
+  compactSinglePage?: boolean;
+  onLock?: () => void;
 }
 
 export function FloatingOverlayPanel({
   onOpenAndroidPackage,
   onOpenAnalyzer,
+  compactSinglePage = false,
+  onLock,
 }: FloatingOverlayPanelProps) {
   const isNativeAndroid =
     typeof window !== 'undefined' &&
@@ -658,6 +678,55 @@ export function FloatingOverlayPanel({
 
   return (
     <>
+      {compactSinglePage ? (
+        <section className="flex min-h-[calc(100vh-4rem)] flex-col items-center justify-center px-4 py-10 text-center">
+          <div className="w-full max-w-sm rounded-3xl border border-[#441d26] bg-[#0e080b]/95 p-8 shadow-2xl">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-[#ff2244]/50 bg-[#140a0e]">
+              <img
+                src="/pwa-192x192.png"
+                alt="YONO PANEL"
+                className="h-full w-full object-cover"
+              />
+            </div>
+
+            <h1 className="font-display mt-4 text-2xl font-bold tracking-[0.08em] text-[#ff3b52]">
+              YONO PANEL
+            </h1>
+
+            <button
+              type="button"
+              onClick={() => openOverlay(false)}
+              className="neon-red-btn mt-7 inline-flex min-h-[56px] w-full items-center justify-center gap-2.5 rounded-2xl bg-[#e11d38] px-6 text-base font-extrabold tracking-[0.08em] text-white transition-colors hover:bg-[#ff2244] active:scale-[0.98]"
+            >
+              <Layers className="h-5 w-5 shrink-0" />
+              <span>START FLOATING</span>
+            </button>
+
+            {overlayRunning && (
+              <button
+                type="button"
+                onClick={closeOverlay}
+                className="mt-3 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-[#5a2531] bg-[#1c0f13] px-4 text-xs font-semibold text-[#f4f5f7] transition-colors hover:border-[#ff2244]"
+              >
+                <Square className="h-3.5 w-3.5 shrink-0" />
+                <span>STOP FLOATING</span>
+              </button>
+            )}
+
+            <video ref={videoRef} muted playsInline className="hidden" />
+
+            {onLock && (
+              <button
+                type="button"
+                onClick={onLock}
+                className="mt-5 text-[11px] font-medium text-[#8a767e] transition-colors hover:text-[#f4f5f7]"
+              >
+                Lock
+              </button>
+            )}
+          </div>
+        </section>
+      ) : (
       <section className="mb-6 rounded-2xl border border-[#3f1c25] bg-[#100a0d] p-4 sm:p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
@@ -868,6 +937,7 @@ export function FloatingOverlayPanel({
           <p className="mt-3 text-xs text-[#cfb9c0]">{statusMessage}</p>
         )}
       </section>
+      )}
 
       {/* Draggable Colour Analysis Overlay (displays ONLY colour names — NEVER numbers) */}
       {previewVisible && (
@@ -955,6 +1025,24 @@ export function FloatingOverlayPanel({
             >
               {snapshot.lastColour ? snapshot.lastColour.colourName : '—'}
             </span>
+          </div>
+
+          {/* Factual Historical Follow-Up Colour (oldest -> newest analysis, NEVER a prediction) */}
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <span className="text-[8px] font-bold tracking-[0.04em] text-[#9a888f]">
+              MOST SEEN AFTER (HISTORY)
+            </span>
+            {snapshot.followUpColour ? (
+              <span
+                className={`rounded-md border px-2 py-0.5 text-[9px] font-bold tracking-wider ${snapshot.followUpColour.bgClass} ${snapshot.followUpColour.borderClass} ${snapshot.followUpColour.colorClass}`}
+              >
+                {snapshot.followUpColour.colourName}
+              </span>
+            ) : (
+              <span className="rounded-md border border-[#3d2129] bg-[#140d11] px-2 py-0.5 text-[9px] font-bold tracking-wider text-[#9a888f]">
+                {snapshot.followUpIsTie ? 'TIED' : 'NO DATA'}
+              </span>
+            )}
           </div>
 
           {/* Recent Colour History Chips (ONLY colour names) */}

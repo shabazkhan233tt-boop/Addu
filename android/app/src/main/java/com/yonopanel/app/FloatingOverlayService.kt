@@ -44,6 +44,7 @@ class FloatingOverlayService : Service() {
     private var resultStatusView: TextView? = null
     private var heroColourBox: LinearLayout? = null
     private var heroColourText: TextView? = null
+    private var followUpColourText: TextView? = null
     private var errorTextView: TextView? = null
     private var colourCardsContainer: LinearLayout? = null
     private var emptyCardsHint: TextView? = null
@@ -278,6 +279,7 @@ class FloatingOverlayService : Service() {
         }
 
         // 3. Large premium coloured text (ONLY colour name — NEVER a number, NEVER fabricated)
+        val followUp = repository.computeHistoricalFollowUp(repository.getAll())
         if (latestTier == null || (readStatus == "NO RESULT" && recent.isEmpty())) {
             heroColourText?.apply {
                 text = "—"
@@ -297,6 +299,40 @@ class FloatingOverlayService : Service() {
                 cornerRadius = dp(12f).toFloat()
                 setColor(Color.parseColor(latestTier.bgColorHex))
                 setStroke(dp(1.5f), Color.parseColor(latestTier.borderColorHex))
+            }
+        }
+
+        // 3b. Factual historical follow-up colour from oldest-to-newest OCR history
+        followUpColourText?.apply {
+            val top = followUp.topFollowUpTier
+            when {
+                top != null -> {
+                    text = top.label
+                    setTextColor(Color.parseColor(top.textColorHex))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(8f).toFloat()
+                        setColor(Color.parseColor(top.bgColorHex))
+                        setStroke(dp(1f), Color.parseColor(top.borderColorHex))
+                    }
+                }
+                followUp.isTie -> {
+                    text = "TIED"
+                    setTextColor(Color.parseColor("#E5D8DC"))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(8f).toFloat()
+                        setColor(Color.parseColor("#1B1216"))
+                        setStroke(dp(1f), Color.parseColor("#4D2731"))
+                    }
+                }
+                else -> {
+                    text = "NO DATA"
+                    setTextColor(Color.parseColor("#9A888F"))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(8f).toFloat()
+                        setColor(Color.parseColor("#140D11"))
+                        setStroke(dp(1f), Color.parseColor("#3D2129"))
+                    }
+                }
             }
         }
 
@@ -389,6 +425,7 @@ class FloatingOverlayService : Service() {
         resultStatusView = view.findViewById(R.id.overlay_result_status)
         heroColourBox = view.findViewById(R.id.overlay_hero_box)
         heroColourText = view.findViewById(R.id.overlay_colour_name)
+        followUpColourText = view.findViewById(R.id.overlay_followup_colour)
         errorTextView = view.findViewById(R.id.overlay_ocr_error)
         colourCardsContainer = view.findViewById(R.id.overlay_cards_container)
         emptyCardsHint = view.findViewById(R.id.overlay_empty_cards)
@@ -721,6 +758,7 @@ class FloatingOverlayService : Service() {
         resultStatusView = null
         heroColourBox = null
         heroColourText = null
+        followUpColourText = null
         errorTextView = null
         colourCardsContainer = null
         emptyCardsHint = null

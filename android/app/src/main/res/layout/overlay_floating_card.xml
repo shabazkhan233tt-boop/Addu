@@ -110,6 +110,39 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Historical Follow-Up Colour (oldest -> newest analysis, NEVER a prediction or number) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="7dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:letterSpacing="0.04"
+            android:text="@string/overlay_followup_label"
+            android:textColor="#9A888F"
+            android:textSize="8sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/overlay_followup_colour"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.05"
+            android:paddingStart="8dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="3dp"
+            android:text="NO DATA"
+            android:textColor="#9A888F"
+            android:textSize="9sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <!-- Recent Colour History Chips (ONLY colour names) -->
     <TextView
         android:id="@+id/overlay_empty_cards"

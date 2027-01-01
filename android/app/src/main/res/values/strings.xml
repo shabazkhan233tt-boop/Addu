@@ -11,7 +11,8 @@
     <string name="overlay_awaiting_scan">Awaiting verified OCR result</string>
     <string name="overlay_action_start_scan">START</string>
     <string name="overlay_action_stop_scan">STOP</string>
-    <string name="overlay_honesty_note">Historical colour only · Not a prediction</string>
+    <string name="overlay_followup_label">MOST SEEN AFTER (HISTORY)</string>
+    <string name="overlay_honesty_note">Past history only · Not a prediction</string>
     <string name="capture_channel_name">Colour Analysis Area Scanner</string>
     <string name="capture_notif_title">SCANNING</string>
     <string name="capture_notif_text">Reading recent multiplier area with on-device ML Kit OCR.</string>

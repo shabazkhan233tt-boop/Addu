@@ -33,6 +33,16 @@ data class StripSyncResult(
     val latestCompleted: Double?
 )
 
+data class HistoricalFollowUpSummary(
+    val baseTier: MultiplierTier?,
+    val topFollowUpTier: MultiplierTier?,
+    val matchCount: Int,
+    val lightBlueCount: Int,
+    val purpleCount: Int,
+    val pinkCount: Int,
+    val isTie: Boolean
+)
+
 class ObservedHistoryRepository(context: Context) {
 
     private val appContext = context.applicationContext
@@ -385,6 +395,60 @@ class ObservedHistoryRepository(context: Context) {
     }
 
     /**
+     * Analyzes saved OCR history from oldest (bottom) to newest (top).
+     * Counts which colour actually appeared immediately after each previous occurrence
+     * of the latest observed colour. NEVER invents a result when data is missing or tied.
+     */
+    fun computeHistoricalFollowUp(records: List<ObservedMultiplierRecord> = getAll()): HistoricalFollowUpSummary {
+        if (records.size < 2) {
+            val base = records.firstOrNull()?.let { MultiplierOcrEngine.classifyTier(it.value) }
+            return HistoricalFollowUpSummary(base, null, 0, 0, 0, 0, false)
+        }
+        val chronological = records.asReversed()
+        val latestTier = MultiplierOcrEngine.classifyTier(chronological.last().value)
+
+        var blue = 0
+        var purple = 0
+        var pink = 0
+
+        for (i in 0 until chronological.size - 1) {
+            val cur = MultiplierOcrEngine.classifyTier(chronological[i].value)
+            if (cur == latestTier) {
+                when (MultiplierOcrEngine.classifyTier(chronological[i + 1].value)) {
+                    MultiplierTier.LIGHT_BLUE -> blue++
+                    MultiplierTier.PURPLE -> purple++
+                    MultiplierTier.PINK -> pink++
+                }
+            }
+        }
+
+        val total = blue + purple + pink
+        if (total == 0) {
+            return HistoricalFollowUpSummary(latestTier, null, 0, 0, 0, 0, false)
+        }
+
+        val counts = listOf(
+            MultiplierTier.LIGHT_BLUE to blue,
+            MultiplierTier.PURPLE to purple,
+            MultiplierTier.PINK to pink
+        )
+        val maxVal = counts.maxOf { it.second }
+        val leaders = counts.filter { it.second == maxVal }
+        val isTie = leaders.size > 1
+        val topTier = if (isTie) null else leaders.first().first
+
+        return HistoricalFollowUpSummary(
+            baseTier = latestTier,
+            topFollowUpTier = topTier,
+            matchCount = total,
+            lightBlueCount = blue,
+            purpleCount = purple,
+            pinkCount = pink,
+            isTie = isTie
+        )
+    }
+
+    /**
      * Colour-analysis overlay snapshot: returns ONLY colour tier labels, NEVER numbers.
      */
     fun getDashboardSnapshotJson(scannerActive: Boolean): String {
@@ -405,6 +469,7 @@ class ObservedHistoryRepository(context: Context) {
             )
         }
         val latestTier = all.firstOrNull()?.let { MultiplierOcrEngine.classifyTier(it.value) }
+        val followUp = computeHistoricalFollowUp(all)
         return JSONObject().apply {
             put("scannerActive", scannerActive)
             put("readStatus", getLastReadStatus())
@@ -413,6 +478,12 @@ class ObservedHistoryRepository(context: Context) {
             put("ocrError", getLastError())
             put("lastColourName", latestTier?.label ?: JSONObject.NULL)
             put("lastColourTier", latestTier?.name ?: JSONObject.NULL)
+            put("followUpColourName", followUp.topFollowUpTier?.label ?: JSONObject.NULL)
+            put("followUpMatchCount", followUp.matchCount)
+            put("followUpIsTie", followUp.isTie)
+            put("followUpBlueCount", followUp.lightBlueCount)
+            put("followUpPurpleCount", followUp.purpleCount)
+            put("followUpPinkCount", followUp.pinkCount)
             put("recentColours", recentArr)
             put("region", regionStore.getRegion().toJsonObject())
         }.toString()

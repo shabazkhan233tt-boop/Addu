@@ -534,3 +534,92 @@ export function getMultiplierTier(value: number): {
   };
 }
 
+export type ColourTierName = 'LIGHT BLUE' | 'PURPLE' | 'PINK';
+
+export interface HistoricalFollowUp {
+  baseColour: ColourTierName | null;
+  topFollowUpColour: ColourTierName | null;
+  matchCount: number;
+  lightBlueCount: number;
+  purpleCount: number;
+  pinkCount: number;
+  isTie: boolean;
+}
+
+/**
+ * Analyzes saved OCR history from oldest (bottom) to newest (top).
+ * Counts which colour actually appeared right after previous occurrences of the
+ * latest observed colour. Past historical frequency ONLY — never a prediction.
+ */
+export function computeHistoricalFollowUp(
+  entriesNewestFirst: Array<{value: number}>
+): HistoricalFollowUp {
+  if (entriesNewestFirst.length < 2) {
+    const base =
+      entriesNewestFirst.length === 1
+        ? (getMultiplierTier(entriesNewestFirst[0].value).label as ColourTierName)
+        : null;
+    return {
+      baseColour: base,
+      topFollowUpColour: null,
+      matchCount: 0,
+      lightBlueCount: 0,
+      purpleCount: 0,
+      pinkCount: 0,
+      isTie: false,
+    };
+  }
+
+  const chronological = [...entriesNewestFirst].reverse();
+  const latestColour = getMultiplierTier(
+    chronological[chronological.length - 1].value
+  ).label as ColourTierName;
+
+  let lightBlueCount = 0;
+  let purpleCount = 0;
+  let pinkCount = 0;
+
+  for (let i = 0; i < chronological.length - 1; i++) {
+    const cur = getMultiplierTier(chronological[i].value).label;
+    if (cur === latestColour) {
+      const next = getMultiplierTier(chronological[i + 1].value).label;
+      if (next === 'LIGHT BLUE') lightBlueCount++;
+      else if (next === 'PURPLE') purpleCount++;
+      else if (next === 'PINK') pinkCount++;
+    }
+  }
+
+  const matchCount = lightBlueCount + purpleCount + pinkCount;
+  if (matchCount === 0) {
+    return {
+      baseColour: latestColour,
+      topFollowUpColour: null,
+      matchCount: 0,
+      lightBlueCount: 0,
+      purpleCount: 0,
+      pinkCount: 0,
+      isTie: false,
+    };
+  }
+
+  const counts: Array<[ColourTierName, number]> = [
+    ['LIGHT BLUE', lightBlueCount],
+    ['PURPLE', purpleCount],
+    ['PINK', pinkCount],
+  ];
+  const maxCount = Math.max(lightBlueCount, purpleCount, pinkCount);
+  const leaders = counts.filter(([, count]) => count === maxCount);
+  const isTie = leaders.length > 1;
+
+  return {
+    baseColour: latestColour,
+    topFollowUpColour: isTie ? null : leaders[0][0],
+    matchCount,
+    lightBlueCount,
+    purpleCount,
+    pinkCount,
+    isTie,
+  };
+}
+
+
